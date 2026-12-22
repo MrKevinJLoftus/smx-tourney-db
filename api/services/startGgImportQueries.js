@@ -243,6 +243,25 @@ async function fetchEntrantsPage(eventId, page, perPage) {
   });
 }
 
+const ENTRANTS_PAGE_SIZE = 50;
+
+/**
+ * Everyone signed up for an event (every page).
+ * @param {string|number} eventId
+ * @returns {Promise<Array<{ id: number|string, participants: Array<{ gamerTag: string }> }>>}
+ */
+async function fetchAllEntrants(eventId) {
+  const nodes = [];
+  let totalPages = 1;
+  for (let page = 1; page <= totalPages; page++) {
+    const data = await fetchEntrantsPage(eventId, page, ENTRANTS_PAGE_SIZE);
+    const entrants = data.event?.entrants;
+    totalPages = Number(entrants?.pageInfo?.totalPages) || 1;
+    nodes.push(...(entrants?.nodes || []));
+  }
+  return nodes;
+}
+
 /**
  * Map start.gg `startAt` (Unix seconds) to `YYYY-MM-DD` for MySQL `event.date`.
  * @param {number|null|undefined} startAtSeconds
@@ -318,6 +337,7 @@ module.exports = {
   fetchStandingsPage,
   fetchSetsPage,
   fetchEntrantsPage,
+  fetchAllEntrants,
   fetchAllStandings,
   fetchAllSets,
   startAtToSqlDate,

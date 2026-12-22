@@ -38,10 +38,12 @@ module.exports = {
   `,
   GET_PLAYER_BY_USERNAME: `SELECT * FROM player WHERE username = ?`,
   GET_PLAYER_BASIC_BY_ID: `SELECT * FROM player WHERE id = ?`,
+  GET_PLAYER_NAMES: `SELECT id, username, smx_account_id FROM player`,
   SEARCH_PLAYERS: `SELECT * FROM player WHERE username LIKE ? ORDER BY username ASC LIMIT 50`,
   CREATE_PLAYER: `INSERT INTO player (username, pronouns, created_by) VALUES (?, ?, ?)`,
   UPDATE_PLAYER: `UPDATE player SET username = ?, pronouns = ?, created_by = ? WHERE id = ?`,
   UPDATE_PLAYER_USERNAME: `UPDATE player SET username = ? WHERE id = ?`,
+  UPDATE_PLAYER_SMX_ACCOUNT: `UPDATE player SET smx_account_id = ? WHERE id = ?`,
   UPDATE_PLAYER_HIDDEN_MATCHES: `UPDATE player SET hidden_matches = ? WHERE id = ?`,
   DELETE_PLAYER: `DELETE FROM player WHERE id = ?`,
   // Includes hidden events so merge overlap checks see full attendance history.
