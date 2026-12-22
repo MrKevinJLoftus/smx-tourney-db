@@ -162,7 +162,10 @@ SMX_TDB_JWT_KEY=change-me-to-a-long-random-secret
 ```bash
 node -r dotenv/config scripts/finalize-weekly-challenge.js                       # all ended, unsaved weeks
 node -r dotenv/config scripts/finalize-weekly-challenge.js --week 2026-11-02 --replace
+node -r dotenv/config scripts/finalize-weekly-challenge.js --all                 # recalculate every ended week since launch
 ```
+
+Use `--all` after a change to how scores are counted. It needs the same `WEEKLY_CHALLENGE_SALT` as production, and leaves any week untouched if its charts no longer match the saved ones.
 
 Admins can replace a difficulty's automatic thirds with three custom level ranges from the admin panel's **Weekly Challenge** tab (apply `migration_add_weekly_challenge_bucket_config.sql` first). Ranges may overlap. A chart is never drawn twice in the same week. If a range has no unused chart, the draw falls back to the nearest range, then to the unused chart closest in level. A saved setting applies from next Monday by default and keeps applying until changed. Past weeks keep their charts. Ticking "Also redraw this week" applies it to the current week right away, which replaces this week's charts. On a multi-dyno deploy, other dynos can keep showing the old charts for up to about 10 minutes. Each save inserts a new row, so the history of settings is kept.
 
