@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTournament, applyCommand, getPhase, drawCharts, BYE } = require('../src');
+const { createTournament, applyCommand, getPhase, getPhaseConfigs, drawCharts, BYE, DEFAULT_RULES } = require('../src');
 
 // ---------- Helpers ----------
 
@@ -30,7 +30,10 @@ function rejects(state, command, code) {
   return result.error;
 }
 
-const config = (extra = {}) => ({ id: 'main', name: 'Main', format: 'doubleElimination', bestOf: 3, ...extra });
+/** `bestOf` is shorthand for rules that draw exactly enough songs. */
+const config = ({ bestOf = 3, ...extra } = {}) => ({
+  id: 'main', name: 'Main', format: 'doubleElimination', rules: { bestOf, drawCount: bestOf, vetoes: 0 }, ...extra,
+});
 
 function begin(count, phases = [config()]) {
   let state = createTournament();
@@ -57,8 +60,8 @@ function win(state, matchKey, winnerId, phaseId = 'main') {
   const match = matchOf(state, matchKey, phaseId);
   const slot = match.players.indexOf(winnerId);
   assert.notEqual(slot, -1, `${winnerId} is not in ${matchKey}`);
-  state = ok(state, { type: 'setSongs', ...at(matchKey, phaseId), songs: songs(match.bestOf) });
-  state = score(state, matchKey, String(slot + 1).repeat((match.bestOf + 1) / 2), phaseId);
+  state = ok(state, { type: 'setSongs', ...at(matchKey, phaseId), songs: songs(match.rules.bestOf) });
+  state = score(state, matchKey, String(slot + 1).repeat((match.rules.bestOf + 1) / 2), phaseId);
   return ok(state, { type: 'confirmResult', ...at(matchKey, phaseId) });
 }
 
@@ -244,10 +247,28 @@ test('a redraw replaces only songs without scores', () => {
   assert.deepEqual(matchOf(state, 'W1-1').songs.map((s) => [s.id, s.scores.p1]), [['s1', 99000], ['x2', undefined], ['x3', undefined]]);
 });
 
-test('bestOf can differ by round, counted from either end', () => {
-  const state = begin(8, [config({ bestOf: 3, bestOfByRound: { W1: 1, 'W-1': 5, F1: 7, 'L-1': 5 } })]);
-  const bestOf = (key) => matchOf(state, key).bestOf;
-  assert.deepEqual(['W1-1', 'W2-1', 'W3-1', 'L3-1', 'L4-1', 'F1-1', 'F2-1'].map(bestOf), [1, 3, 5, 3, 5, 7, 3]);
+test('rules can differ by round, counted from either end', () => {
+  const state = begin(8, [config({
+    roundRules: { W1: { bestOf: 1 }, 'W-1': { bestOf: 5, drawCount: 7, vetoes: 1 }, F1: { songPicking: 'free', bestOf: 7 }, 'L-1': { levelMin: 20 } },
+  })]);
+  const rules = (key) => matchOf(state, key).rules;
+  assert.deepEqual(['W1-1', 'W2-1', 'W3-1', 'L4-1', 'F1-1', 'F2-1'].map((k) => rules(k).bestOf), [1, 3, 5, 3, 7, 3]);
+  assert.deepEqual(['L3-1', 'L4-1'].map((k) => rules(k).levelMin), [1, 20]);
+  assert.equal(rules('W3-1').vetoes, 1);
+});
+
+test('rules that cannot be played are rejected', () => {
+  const set = (rules, roundRules) => ({ type: 'setPhases', phases: [{ id: 'a', name: 'A', format: 'singleElimination', rules, roundRules }] });
+  const state = ok(createTournament(), set());
+  assert.deepEqual(state.phases[0].rules, DEFAULT_RULES);
+  for (const bad of [
+    { bestOf: 2 }, { bestOf: 5 }, { drawCount: 6, protects: 2, vetoes: 2, bestOf: 1 }, { difficulties: [] }, { difficulties: ['Hard+'] },
+    { levelMin: 20, levelMax: 10 }, { songPicking: 'vote' }, { actionOrder: ['veto'] }, { typo: 1 },
+  ]) {
+    rejects(state, set(bad), 'INVALID_COMMAND');
+    rejects(state, set(undefined, { W1: bad }), 'INVALID_COMMAND');
+  }
+  ok(state, set({ bestOf: 5, songPicking: 'free' }));
 });
 
 // ---------- Forfeits ----------
@@ -460,11 +481,62 @@ test('bad commands return errors instead of throwing', () => {
     assert.equal(run(state, command).ok, false);
   }
   rejects(createTournament(), { type: 'addEntrant', entrantId: 'BYE', name: 'x' }, 'INVALID_COMMAND');
-  rejects(createTournament(), { type: 'setPhases', phases: [config({ bestOf: 2 })] }, 'INVALID_COMMAND');
   rejects(createTournament(), { type: 'setPhases', phases: [config({ format: 'ladder' })] }, 'INVALID_COMMAND');
   rejects(state, { type: 'disqualifyEntrant', entrantId: 'constructor' }, 'NOT_FOUND');
   rejects(state, { type: 'walkover', ...at('W2-1'), loserId: 'p1' }, 'MATCH_NOT_READY');
-  rejects({ version: 99 }, { type: 'renameEntrant' }, 'UNSUPPORTED_STATE');
+  rejects({ version: 99 }, { type: 'updateEntrant' }, 'UNSUPPORTED_STATE');
+});
+
+// ---------- Setup ----------
+
+test('details and cabinets are checked and trimmed', () => {
+  let state = ok(createTournament(), { type: 'setDetails', details: { name: ' Winter Cup ', date: '2027-02-28' } });
+  assert.deepEqual(state.details, { name: 'Winter Cup', date: '2027-02-28', location: '', description: '' });
+  for (const details of [undefined, { name: ' ' }, { name: 'x', date: '2027-02-30' }, { name: 'x', date: 'soon' }, { name: 'x', location: 5 }]) {
+    rejects(state, { type: 'setDetails', details }, 'INVALID_COMMAND');
+  }
+  state = ok(state, { type: 'setCabinets', cabinets: [{ id: 'a', name: 'Left' }, { id: 'b', name: 'Right', onStream: true }] });
+  assert.deepEqual(state.cabinets.map((c) => c.onStream), [false, true]);
+  rejects(state, { type: 'setCabinets', cabinets: [{ id: 'a', name: '1' }, { id: 'a', name: '2' }] }, 'INVALID_COMMAND');
+});
+
+test('entrant links are unique and can be cleared', () => {
+  let state = ok(createTournament(), { type: 'addEntrant', entrantId: 'a', name: 'A', playerId: 7, startGgId: 70 });
+  rejects(state, { type: 'addEntrant', entrantId: 'b', name: 'B', playerId: 7 }, 'ALREADY_LINKED');
+  rejects(state, { type: 'addEntrant', entrantId: 'b', name: 'B', playerId: '7' }, 'INVALID_COMMAND');
+  state = ok(state, { type: 'addEntrant', entrantId: 'b', name: 'B' });
+  state = ok(state, { type: 'updateEntrant', entrantId: 'a', smxAccountId: 9 });
+  assert.equal(state.entrants.a.name, 'A');
+  assert.equal(state.entrants.a.playerId, 7);
+  state = ok(state, { type: 'updateEntrant', entrantId: 'a', playerId: null });
+  state = ok(state, { type: 'updateEntrant', entrantId: 'b', playerId: 7 });
+  state = ok(state, { type: 'setCheckedIn', entrantId: 'b', checkedIn: true });
+  assert.equal(state.entrants.b.checkedIn, true);
+  state = ok(state, { type: 'removeEntrant', entrantId: 'a' });
+  assert.deepEqual(state.removedStartGgIds, [70]);
+});
+
+test('seeds can come from ratings and then be moved by hand', () => {
+  let state = createTournament();
+  for (const id of ['a', 'b', 'c']) state = ok(state, { type: 'addEntrant', entrantId: id, name: id });
+  const fetchedAt = '2027-01-01T00:00:00.000Z';
+  state = ok(state, { type: 'setSeeds', entrantIds: ['c', 'a', 'b'], source: 'ratings', fetchedAt, ratings: { c: 1700, a: 1600 } });
+  state = ok(state, { type: 'moveSeed', entrantId: 'b', seed: 1 });
+  assert.deepEqual(state.seeds, ['b', 'c', 'a']);
+  assert.deepEqual(state.seeding, { source: 'ratings', fetchedAt, ratings: { c: 1700, a: 1600 }, movedIds: ['b'] });
+  for (const seed of [0, 4, 1.5]) rejects(state, { type: 'moveSeed', entrantId: 'b', seed }, 'INVALID_COMMAND');
+  state = ok(state, { type: 'removeEntrant', entrantId: 'b' });
+  assert.deepEqual(state.seeding.movedIds, []);
+  rejects(state, { type: 'setSeeds', entrantIds: ['a', 'c'], ratings: { b: 1 } }, 'NOT_FOUND');
+});
+
+test('phase settings can be copied to another tournament', () => {
+  const phases = twoPhases(4).map((p) => ({ ...p, roundRules: { W1: { bestOf: 1 } } }));
+  const copied = getPhaseConfigs(win(begin(8, phases), 'W1-1', 'p1', 'one'));
+  const fresh = ok(createTournament(), { type: 'setPhases', phases: copied });
+  assert.deepEqual(getPhaseConfigs(fresh), copied);
+  assert.equal(fresh.phases[0].bracket, null);
+  assert.equal(copied[0].advanceCount, 4);
 });
 
 // ---------- Draws and replays ----------
