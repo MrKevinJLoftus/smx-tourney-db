@@ -1,6 +1,6 @@
 # Spec: Tournament Runner
 
-Status: draft for review. Nothing here is built yet.
+Status: agreed. Nothing here is built yet.
 
 ## Summary
 
@@ -10,27 +10,27 @@ start.gg is used only to import signups, and only if the event exists there. bla
 
 ## Decisions
 
-Items marked **Chosen** were answered by the project owner. Items marked **Proposed** are drafting defaults not yet confirmed.
+All decisions below were confirmed by the project owner.
 
-| Topic | Decision | Source |
-|---|---|---|
-| Where it lives | Page in the existing Angular app, state on the server | Chosen |
-| Offline | One lead device keeps full control; everyone else is view-only until it reconnects | Chosen |
-| Who runs it | New organizer accounts, limited to their own tournaments. Admins create accounts and grant the role by hand, as today | Chosen |
-| Helpers | Join by shared link or QR code; no account | Chosen |
-| Formats | Single/double elimination, round robin pools, group heats, Swiss | Chosen |
-| Heat rules | Points by placement, drop-last gauntlet, and points with losers bracket; picked per phase | Chosen |
-| Seeding | StatManiaX leaderboard and/or manual, adjustable before the bracket is generated | Chosen |
-| Signup | start.gg import, or no import at all | Chosen |
-| Song picking | Random draw, protect/veto/pocket pick, free player pick; set per round | Chosen |
-| 1v1 win rule | Most songs won, with a tiebreaker song | Chosen |
-| Scores | Suggested from smx.573.no, confirmed by staff; manual entry always available | Chosen |
-| Day-of extras | Cabinet queue, public live bracket, TV and stream views | Chosen |
-| Players' phones | View only | Chosen |
-| Results | Organizer submits at the end; an admin approves before anything is published; ratings update once | Chosen |
-| Retention | Unpublished tournaments are kept for 60 days | Chosen |
-| Seeding from this site's ratings | Also offered, since the seed generator already does it | Chosen |
-| Phases | A tournament is a sequence of phases, e.g. pools then double elimination | Chosen |
+| Topic | Decision |
+|---|---|
+| Where it lives | Page in the existing Angular app, state on the server |
+| Offline | One lead device keeps full control; everyone else is view-only until it reconnects |
+| Who runs it | New organizer accounts, limited to their own tournaments. Admins create accounts and grant the role by hand, as today |
+| Helpers | Join by shared link or QR code; no account |
+| Formats | Single/double elimination, round robin pools, group heats, Swiss |
+| Heat rules | Points by placement, drop-last gauntlet, and points with losers bracket; picked per phase |
+| Seeding | StatManiaX leaderboard and/or manual, adjustable before the bracket is generated |
+| Signup | start.gg import, or no import at all |
+| Song picking | Random draw, protect/veto/pocket pick, free player pick; set per round |
+| 1v1 win rule | Most songs won, with a tiebreaker song |
+| Scores | Suggested from smx.573.no, confirmed by staff; manual entry always available |
+| Day-of extras | Cabinet queue, public live bracket, TV and stream views |
+| Players' phones | View only |
+| Results | Organizer submits at the end; an admin approves before anything is published; ratings update once |
+| Retention | Nothing is deleted automatically; submitted tournaments wait for approval indefinitely |
+| Seeding from this site's ratings | Also offered, since the seed generator already does it |
+| Phases | A tournament is a sequence of phases, e.g. pools then double elimination |
 
 ### Out of scope for version 1
 
@@ -137,7 +137,7 @@ A no-show or disqualification records a walkover: the opponent advances and no s
 - **Submit** locks the tournament and adds it to an approval list in the admin panel. The organizer can withdraw it while it waits.
 - The admin sees the same review screen and either approves, or sends it back with a note. Admins get a count of waiting tournaments in the app; there is no email.
 - Until approval nothing reaches the permanent database, player pages or ratings. The public live page keeps showing the result, marked "unofficial".
-- An admin running their own tournament can approve it directly (**Proposed**).
+- Someone who is both the organizer and an admin can approve their own tournament.
 - Approval publishes. Publishing is one database transaction that creates the event, entrants with seed and placement, matches, songs and scores, then rebuilds ratings.
 - Publishing twice must not duplicate anything. "Reopen", for admins only, removes the published event after confirmation, rebuilds ratings, then returns the tournament to editable.
 - Walkovers are kept in the tournament record but not published as matches, so they never affect ratings.
@@ -178,7 +178,7 @@ New tables, separate from the permanent results until publishing:
 
 `tournament` also holds the helper-link token (readable by the owner only, so the QR code can be shown again) and the submission: status (*draft*, *running*, *submitted*, *published*), submitted and approved by and when, and the admin's note.
 
-`user.role` gains the value `organizer`. `player` gains a nullable SMX account ID (**Proposed**), so an account is linked once and reused at every event. One ID is enough: StatManiaX and smx.573.no used the same ID for all six players compared on 2026-12-22.
+`user.role` gains the value `organizer`. `player` gains a nullable SMX account ID, so an account is linked once and reused at every event. One ID is enough: StatManiaX and smx.573.no used the same ID for all six players compared on 2026-12-22.
 
 Published events use the existing `external_source` / `external_id` columns, and matches use `match_external_source`. Those unique keys prevent duplicate publishing.
 
@@ -218,7 +218,7 @@ In a spot check on 2026-12-22, new plays appeared within about 35 seconds of bei
 
 ### Retention
 
-Unpublished tournaments are deleted 60 days after their last change (counting from the last change is **Proposed**). The organizer's list shows the deletion date, with a warning in the last 14 days. Tournaments waiting for approval are never deleted automatically. Published tournaments keep their bracket and settings, so they can still be viewed and copied.
+Tournaments are never deleted automatically, whether draft, running or submitted. A submitted one waits for an admin for as long as it takes. An organizer can delete their own unpublished tournament after confirmation. Published tournaments keep their bracket and settings, so they can still be viewed and copied.
 
 ### Reused from this repo
 
@@ -255,7 +255,7 @@ Unpublished tournaments are deleted 60 days after their last change (counting fr
 7. A warm-up play before the match was called is never suggested, and no suggestion counts until confirmed.
 8. An organizer cannot publish, including through the API. Submitting changes no ratings; approving does. Approving twice creates one event. Walkovers do not change ratings.
 9. A helper joins by QR code without an account, is limited to helper actions on that one tournament, and loses access when removed or when the link is replaced.
-10. A draft untouched for 60 days is deleted; one waiting for approval is not.
+10. No tournament is ever deleted automatically, including one waiting for approval.
 11. A tournament with no start.gg event and no linked accounts can be completed by hand.
 
 ## Build order
@@ -264,7 +264,7 @@ Each step is usable on its own.
 
 1. Rules engine with tests; single/double elimination first.
 2. Organizer role, tournament storage, setup, entrants, manual and rating-based seeding.
-3. Match screen with manual scores, song picking, corrections, submission and admin approval, retention. *First version that can run a real event, online only.*
+3. Match screen with manual scores, song picking, corrections, submission and admin approval. *First version that can run a real event, online only.*
 4. Helper link and QR code, public live page, cabinet queue.
 5. Offline lead device.
 6. Pools, Swiss, then heats.
@@ -272,11 +272,3 @@ Each step is usable on its own.
 8. TV and stream views.
 
 The command log in step 2 must be designed for offline use even though offline arrives in step 5; adding it later would mean rewriting storage.
-
-## Open questions
-
-Three **Proposed** items remain:
-
-1. The 60 days count from the last change, not from creation or the event date.
-2. An admin can approve a tournament they ran themselves.
-3. A player's SMX account link is saved on their permanent player record and reused at later events.
