@@ -5,7 +5,8 @@
   "description": "SMX Tournament DB — Angular UI + Express API (Heroku deploy from repo root)",
   "workspaces": [
     "api",
-    "smx-tdb"
+    "smx-tdb",
+    "tourney-engine"
   ],
   "engines": {
     "node": ">=20.0.0"

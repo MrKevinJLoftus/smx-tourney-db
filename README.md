@@ -20,6 +20,7 @@ This repo is a **small monorepo**: npm **workspaces** tie the UI and API togethe
 
 - **`smx-tdb/`** — Angular application (`ng serve` for local UI, `ng build` for production bundles).
 - **`api/`** — Express app (`server.js` → `app.js`), controllers, routes, MySQL connector, start.gg services.
+- **`tourney-engine/`** — Bracket and match rules shared by the UI and API (see its [README](tourney-engine/README.md)). Run its tests with `npm test -w tourney-engine`.
 - **`scripts/copy-ui-to-api.js`** — Copies the production Angular build into `api/ui/`, which Express serves as static files and as the SPA shell (`index.html` fallback).
 - **Root `package.json`** — Workspace root; `start` / Procfile `web` run `node api/server.js`. `heroku-postbuild` builds the Angular app and runs the copy script.
 

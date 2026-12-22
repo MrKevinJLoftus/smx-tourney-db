@@ -1,0 +1,12 @@
+{
+  "name": "tourney-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bracket and match rules shared by the SMX Tournament DB API and UI",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
