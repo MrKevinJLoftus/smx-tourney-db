@@ -63,13 +63,19 @@ async function finalizedWeekKeys(launch) {
   }
 }
 
+function sameCharts(a, b) {
+  return DIFFICULTIES.every(({ key }) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
+
 /**
  * Saves one ended week. With `replace`, an already-saved week is deleted and saved again.
+ * With `expectedChartIds` (difficulty key -> chart ids), nothing is written unless the week still
+ * draws exactly those charts.
  * @param {string} weekKey
- * @param {{ replace?: boolean }} [opts]
- * @returns {Promise<{ weekKey: string, status: 'saved'|'replaced'|'already-saved', rows: number }>}
+ * @param {{ replace?: boolean, expectedChartIds?: Record<string, number[]> }} [opts]
+ * @returns {Promise<{ weekKey: string, status: 'saved'|'replaced'|'already-saved'|'charts-differ', rows: number }>}
  */
-async function finalizeWeek(weekKey, { replace = false } = {}) {
+async function finalizeWeek(weekKey, { replace = false, expectedChartIds = null } = {}) {
   const launch = launchWeek();
   if (!launch) throw new WeeklyChallengeError('WEEKLY_CHALLENGE_LAUNCH_WEEK is not set.');
   if (!weeklyChallenge.isWeekKey(weekKey)) {
@@ -92,6 +98,10 @@ async function finalizeWeek(weekKey, { replace = false } = {}) {
       if (entry.rank > TOP_RANK) break;
       rows.push([weekKey, difficulty.key, entry.gamerId, entry.username, entry.rank, entry.total]);
     }
+  }
+
+  if (expectedChartIds && !sameCharts(expectedChartIds, chartIds)) {
+    return { weekKey, status: 'charts-differ', rows: 0 };
   }
 
   try {
@@ -132,6 +142,38 @@ async function finalizeDueWeeks() {
   for (const weekKey of due) {
     if (saved.has(weekKey)) continue;
     results.push(await finalizeWeek(weekKey));
+  }
+  return results;
+}
+
+/**
+ * Recalculates every due week since launch, oldest first: saved weeks are replaced and unsaved
+ * ones are saved. A saved week that no longer draws its saved charts is left untouched.
+ */
+async function refinalizeAllWeeks() {
+  const due = dueWeekKeys(Date.now());
+  if (!due.length) return [];
+
+  let saved;
+  try {
+    const rows = await dbconn.executeMysqlQuery(queries.GET_FINALIZED_WEEKS, []);
+    saved = new Map(
+      (rows || []).map((r) => [
+        r.week_key,
+        typeof r.chart_ids === 'string' ? JSON.parse(r.chart_ids) : r.chart_ids,
+      ])
+    );
+  } catch (err) {
+    throw wrapTableError(err);
+  }
+
+  const results = [];
+  for (const weekKey of due) {
+    results.push(
+      saved.has(weekKey)
+        ? await finalizeWeek(weekKey, { replace: true, expectedChartIds: saved.get(weekKey) })
+        : await finalizeWeek(weekKey)
+    );
   }
   return results;
 }
@@ -222,6 +264,7 @@ module.exports = {
   dueWeekKeys,
   finalizeWeek,
   finalizeDueWeeks,
+  refinalizeAllWeeks,
   finalizeDueWeeksInBackground,
   getAllTime,
 };
