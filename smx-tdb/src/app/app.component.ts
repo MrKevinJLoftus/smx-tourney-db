@@ -42,10 +42,12 @@ export class AppComponent {
     { url: "/protect-veto", text: "Protect/Veto", icon: "query_stats" },
     { url: "/seed-generator", text: "Seeds", icon: "format_list_numbered" }
   ];
-  protectedRoutes: Route[] = [
+  organizerRoute: Route = { url: '/run', text: 'Run Tournament', icon: 'account_tree' };
+  adminRoutes: Route[] = [
     { url: '/admin-panel', text: 'Admin', icon: 'admin_panel_settings' },
-    { url: "/update-password", text: "Change Pw", icon: "lock" }
+    { url: '/super-admin-panel', text: 'Accounts', icon: 'manage_accounts' }
   ];
+  passwordRoute: Route = { url: "/update-password", text: "Change Pw", icon: "lock" };
   accessibleRoutes: Route[] = this.routes;
   constructor(
     private router: Router,
@@ -62,9 +64,13 @@ export class AppComponent {
       this.authService.getAuthStatusListener().subscribe(res => {
         this.isAuthenticated = res;
         if (this.isAuthenticated) {
-          // When authenticated: show Home + protected routes, but exclude Login
-          const publicRoutesWithoutLogin = this.routes.filter(route => route.url !== '/login');
-          this.accessibleRoutes = [...publicRoutesWithoutLogin, ...this.protectedRoutes];
+          // When authenticated: add what the user's roles allow, but exclude Login
+          this.accessibleRoutes = [
+            ...this.routes.filter(route => route.url !== '/login'),
+            ...(this.authService.getCanRunTournaments() ? [this.organizerRoute] : []),
+            ...(this.authService.getIsAdmin() ? this.adminRoutes : []),
+            this.passwordRoute
+          ];
         } else {
           // When not authenticated: show all public routes including Login
           this.accessibleRoutes = [...this.routes];

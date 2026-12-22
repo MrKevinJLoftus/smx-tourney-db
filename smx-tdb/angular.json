@@ -35,7 +35,10 @@
               "@angular/material/prebuilt-themes/magenta-violet.css",
               "src/styles.scss"
             ],
-            "scripts": []
+            "scripts": [],
+            "allowedCommonJsDependencies": [
+              "tourney-engine"
+            ]
           },
           "configurations": {
             "production": {

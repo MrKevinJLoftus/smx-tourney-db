@@ -1,0 +1,42 @@
+<div class="runner">
+  <h1>Run a tournament</h1>
+
+  <mat-card>
+    <mat-card-content>
+      <form class="row" (submit)="$event.preventDefault(); create()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <mat-label>New tournament name</mat-label>
+          <input matInput [formControl]="name" maxlength="100" />
+        </mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="!name.value.trim() || isCreating()">Create</button>
+      </form>
+    </mat-card-content>
+  </mat-card>
+
+  @let list = tournaments();
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }} <button mat-button type="button" (click)="load()">Try again</button></p>
+  } @else if (list) {
+    @for (tournament of list; track tournament.id) {
+      <mat-card>
+        <mat-card-content class="row">
+          <a class="grow title-link" [routerLink]="['/run', tournament.id]">
+            <strong>{{ tournament.name }}</strong>
+            <span class="muted">
+              {{ tournament.status === 'running' ? 'Running' : 'Not started' }}
+              @if (tournament.date) { · {{ tournament.date | date: 'mediumDate' }} }
+              @if (showOwner) { · {{ tournament.owner || 'No owner' }} }
+            </span>
+          </a>
+          <button mat-icon-button type="button" [attr.aria-label]="'Delete ' + tournament.name" (click)="remove(tournament)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </mat-card-content>
+      </mat-card>
+    } @empty {
+      <p class="muted">No tournaments yet. Name one above to get started.</p>
+    }
+  } @else {
+    <mat-spinner diameter="40"></mat-spinner>
+  }
+</div>

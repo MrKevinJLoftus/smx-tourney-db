@@ -1,0 +1,44 @@
+@for (phase of phases(); track phase.id; let first = $first) {
+  <mat-card>
+    <mat-card-content>
+      <div class="row">
+        <h2>{{ phase.name }}</h2>
+        @if (phase.status !== 'notStarted') {
+          <button mat-button type="button" class="push" (click)="undo(phase.id, phase.name)">Undo bracket</button>
+        }
+      </div>
+
+      @if (phase.status === 'notStarted') {
+        @if (phase.waitsFor) {
+          <p class="muted">Starts after {{ phase.waitsFor }} is finished.</p>
+        } @else {
+          @if (first) {
+            <p>{{ entrantCount() }} {{ entrantCount() === 1 ? 'entrant' : 'entrants' }}, in the current seed order.</p>
+            @if (absentCount()) {
+              <p class="muted">{{ absentCount() }} not checked in. They will be in the bracket unless you remove them first.</p>
+            }
+          }
+          <button mat-flat-button type="button" (click)="start(phase.id)">Generate bracket</button>
+        }
+      } @else {
+        <p class="muted">Entering match results is not available yet. Check the bracket here, or undo it to make changes.</p>
+        <div class="rounds">
+          @for (round of phase.rounds; track round.key) {
+            <section class="round">
+              <h3>{{ round.label }} <span class="muted">Bo{{ round.bestOf }}</span></h3>
+              @for (match of round.matches; track match.key) {
+                <div class="match" [class.muted]="match.outcome?.kind === 'bye'">
+                  <span class="key">{{ match.key }}</span>
+                  <span class="name">{{ slotLabel(match, 0) }}</span>
+                  <span class="name">{{ slotLabel(match, 1) }}</span>
+                </div>
+              }
+            </section>
+          }
+        </div>
+      }
+    </mat-card-content>
+  </mat-card>
+} @empty {
+  <p>There is no format yet. <a routerLink="." [queryParams]="{ stage: 'setup' }">Add a phase in Setup</a> first.</p>
+}

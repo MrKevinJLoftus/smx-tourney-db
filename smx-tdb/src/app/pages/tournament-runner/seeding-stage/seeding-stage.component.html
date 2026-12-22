@@ -1,0 +1,49 @@
+<mat-card>
+  <mat-card-content>
+    <h2>Seeds</h2>
+    @if (session.isStarted()) {
+      <p class="muted">Seeds are locked while a bracket exists. Undo the bracket to change them.</p>
+    } @else if (rows().length) {
+      <div class="row">
+        <button mat-flat-button type="button" [disabled]="isLoading()" (click)="seedFromRatings()">
+          {{ isLoading() ? 'Reading ratings…' : 'Seed from ratings' }}
+        </button>
+        <button mat-stroked-button type="button" (click)="useSignupOrder()">Use signup order</button>
+      </div>
+      <p class="muted">Drag players or type a seed number to change the order.</p>
+    }
+    @if (seeding(); as current) {
+      @if (rows().length) {
+        <p>
+          @if (current.source === 'ratings') {
+            From this site's ratings, read {{ current.fetchedAt | date: 'medium' }}.
+          } @else {
+            In signup order.
+          }
+          @if (current.movedIds.length) { {{ current.movedIds.length }} placed by hand. }
+        </p>
+      }
+      <div cdkDropList [cdkDropListDisabled]="session.isStarted()" (cdkDropListDropped)="drop($event)">
+        @for (row of rows(); track row.entrant.id; let i = $index) {
+          <div class="list-row" cdkDrag>
+            @if (!session.isStarted()) { <mat-icon cdkDragHandle style="cursor: grab; touch-action: none" aria-hidden="true">drag_indicator</mat-icon> }
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" style="width: 84px">
+              <input
+                matInput type="number" min="1" [max]="rows().length" #seed
+                [attr.aria-label]="'Seed of ' + row.entrant.name" [value]="i + 1" [disabled]="session.isStarted()"
+                (change)="type(row.entrant.id, i + 1, seed)"
+              />
+            </mat-form-field>
+            <span class="name grow">{{ row.entrant.name }}</span>
+            @if (row.isMoved) { <span class="tag">Placed by hand</span> }
+            @if (current.source === 'ratings') {
+              <span class="muted">{{ row.rating === undefined ? 'No rating' : (row.rating | number: '1.0-0') }}</span>
+            }
+          </div>
+        } @empty {
+          <p class="muted">Add entrants first.</p>
+        }
+      </div>
+    }
+  </mat-card-content>
+</mat-card>
