@@ -283,10 +283,10 @@ function playerFields(s) {
   };
 }
 
+/** All speeds: the browser can only filter on one exact speed, not "100% or faster". */
 function browserUrl(chartId, window, tz) {
   const params = new URLSearchParams({
     chart_ids: String(chartId),
-    music_speed: '100',
     from: window.from,
     to: window.to,
   });

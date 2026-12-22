@@ -10,6 +10,8 @@ const DEFAULT_BASE_URL = 'https://api.smx.573.no';
 const PAGE_SIZE = 100;
 const MAX_SCORE_PAGES = 50;
 const MAX_CATALOG_PAGES = 200;
+// Slower plays (80%, 90%) don't count on the official StepManiaX leaderboards.
+const MIN_MUSIC_SPEED = 100;
 const REQUEST_TIMEOUT_MS = 15 * 1000;
 
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000;
@@ -185,7 +187,7 @@ function isEarlier(a, b) {
 }
 
 /**
- * Each player's first play on one chart, at 100% music speed, in [fromMs, toMs).
+ * Each player's first play on one chart, at 100% music speed or faster, in [fromMs, toMs).
  * @param {number} chartId
  * @param {{ fromMs: number, toMs: number }} range
  */
@@ -195,7 +197,7 @@ async function getFirstScoresForChart(chartId, { fromMs, toMs }) {
     // Newest first, so plays arriving mid-fetch only repeat rows across pages.
     const json = await fetchPage('scores', {
       song_chart_id: [chartId],
-      music_speed: 100,
+      music_speed: { gte: MIN_MUSIC_SPEED },
       created_at: {
         gte: new Date(fromMs).toISOString(),
         lte: new Date(toMs - 1).toISOString(),
@@ -207,6 +209,7 @@ async function getFirstScoresForChart(chartId, { fromMs, toMs }) {
     });
 
     for (const raw of json) {
+      if (raw && Number(raw.music_speed) < MIN_MUSIC_SPEED) continue;
       const score = normalizeScore(raw);
       if (!score || !Number.isFinite(Date.parse(score.createdAt))) continue;
       const existing = byGamer.get(score.gamerId);
