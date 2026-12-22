@@ -166,7 +166,7 @@ Only confirmed scores are public; suggestions stay on staff screens. All views s
 
 ## Demo mode
 
-Route: `/run/demo`, public, no login. It lets organizers try the runner and give feedback before they have an account.
+Route: `/run/demo`, public, no login. It lets organizers try the runner before they have an account. The link is shared directly; the site's navigation does not show it.
 
 The demo uses the same pages, feature guide and rules engine as the real runner. It differs only in where the tournament is stored: in the visitor's browser, never on the server. It survives a reload. It reads the public song and chart catalog, and makes no write requests.
 
@@ -174,7 +174,6 @@ The demo uses the same pages, feature guide and rules engine as the real runner.
 - The visitor picks a starting point: empty, ready to start, or partway through the bracket. Sample players have made-up names.
 - "Fill in scores" plays out a match or a round, so a visitor can reach the end quickly. It does not exist in the real runner.
 - "Start over" clears the demo after confirmation.
-- A feedback link is visible on every stage.
 
 | Area | In the demo | Live app only |
 |---|---|---|
@@ -316,8 +315,3 @@ Each step is usable on its own.
 Demo mode ([#87](https://github.com/MrKevinJLoftus/smx-tourney-db/issues/87)) can follow step 3 and does not depend on the later steps. The page must therefore load and save through one storage interface from step 2, with a server version and, later, a browser version.
 
 The command log in step 2 must be designed for offline use even though offline arrives in step 5; adding it later would mean rewriting storage.
-
-## Open questions
-
-1. Where demo feedback goes: a form, Discord or email.
-2. Whether the site's navigation links to the demo, or the link is only shared directly.
