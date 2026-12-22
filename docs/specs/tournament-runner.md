@@ -31,6 +31,8 @@ All decisions below were confirmed by the project owner.
 | Retention | Nothing is deleted automatically; submitted tournaments wait for approval indefinitely |
 | Seeding from this site's ratings | Also offered, since the seed generator already does it |
 | Phases | A tournament is a sequence of phases, e.g. pools then double elimination |
+| Demo mode | Anyone can try the runner without an account; nothing is written to the server |
+| Feature guide | An info dialog in both the real runner and the demo; in the demo it marks what is live app only |
 
 ### Out of scope for version 1
 
@@ -48,7 +50,7 @@ All decisions below were confirmed by the project owner.
 | Admin (exists) | Everything, on every tournament. Creates accounts, grants the organizer role, and approves results. |
 | Organizer (new) | Create tournaments; full control of ones they own; share and revoke the helper link; submit results for approval |
 | Helper (new, per tournament) | Check in entrants, run draws and bans, enter and confirm scores, move the queue. Cannot change setup, seeds, or the bracket structure, and cannot submit results |
-| Public | Read-only live pages for tournaments that are not private |
+| Public | Read-only live pages for tournaments that are not private; the demo |
 
 ### Helper link
 
@@ -61,6 +63,15 @@ All decisions below were confirmed by the project owner.
 ## The page
 
 Route: `/run/:tournamentId`, with `/run` listing the organizer's tournaments. A stepper shows each stage; earlier stages stay reachable.
+
+### Feature guide
+
+An info button in the page header opens a dialog that describes what the runner can do. It is available on every stage, in both the real runner and the demo.
+
+- Features are grouped by stage, with one or two plain sentences each. The dialog opens at the group for the current stage.
+- In the demo, features that need the server carry a "Live app only" label. The real runner shows the same list without labels.
+- It lists only features that have been built, so it grows with each build step.
+- It opens by itself on a visitor's first demo. In the real runner it opens only from the button.
 
 ### 1. Setup
 
@@ -153,6 +164,32 @@ A no-show or disqualification records a walkover: the opponent advances and no s
 
 Only confirmed scores are public; suggestions stay on staff screens. All views show "last updated" and a clear notice if the lead device is offline.
 
+## Demo mode
+
+Route: `/run/demo`, public, no login. It lets organizers try the runner before they have an account. The link is shared directly; the site's navigation does not show it.
+
+The demo uses the same pages, feature guide and rules engine as the real runner. It differs only in where the tournament is stored: in the visitor's browser, never on the server. It survives a reload. It reads the public song and chart catalog, and makes no write requests.
+
+- A banner on every stage says that this is a demo and nothing is saved to the site.
+- The visitor picks a starting point: empty, ready to start, or partway through the bracket. Sample players have made-up names.
+- "Fill in scores" plays out a match or a round, so a visitor can reach the end quickly. It does not exist in the real runner.
+- "Start over" clears the demo after confirmation.
+
+| Area | In the demo | Live app only |
+|---|---|---|
+| Setup | Phases, round rules, cabinets | Copying settings from a past tournament |
+| Entrants | Typed or pasted names, check-in | start.gg import, linking player records and SMX accounts |
+| Seeding | Manual order | StatManiaX leaderboards, this site's ratings |
+| Bracket | Every built format, corrections, disqualifications | None |
+| Match | Draws, protect/veto/pocket pick, manual scores | Score suggestions |
+| Floor | Cabinet assignment, queue, estimated finish | None |
+| Helpers | None | Helper link and QR code |
+| Audience | None | Live page, TV view, stream overlay |
+| Results | Review screen | Submitting for approval, publishing, rating changes |
+| Devices | One browser | Lead device, syncing between devices |
+
+A live-only control stays visible but disabled, with the same "Live app only" label as the feature guide. Both read from one shared feature list, so they cannot disagree.
+
 ## Offline behavior
 
 - The lead device stores the tournament, chart catalog and app itself, so a reload works with no internet.
@@ -197,7 +234,7 @@ Under `/api/tournament`:
 - `POST /:id/helper-link`: create or replace; list and remove helpers
 - `GET /live/:slug` and `GET /live/:slug/stream`: public, filtered state
 
-Every write checks on the server that the caller is an admin, that tournament's owner, or a helper with an active session for it. Helper sessions are accepted only by the tournament routes, and only for the commands helpers are allowed. The link token goes in the URL fragment (`/join#…`) so it stays out of server request logs.
+Every write checks on the server that the caller is an admin, that tournament's owner, or a helper with an active session for it. The demo calls none of these routes, so it needs no exception to these checks. Helper sessions are accepted only by the tournament routes, and only for the commands helpers are allowed. The link token goes in the URL fragment (`/join#…`) so it stays out of server request logs.
 
 ### Live updates
 
@@ -232,6 +269,8 @@ Tournaments are never deleted automatically, whether draft, running or submitted
 | Song winner and win-loss counts | `matchScoring`; move shared rules into the engine rather than copying |
 | SMX account search | `statmaniaxClient.searchUsers`, `resolveUser` |
 | Leaderboard ranks | `statmaniaxClient.getUserById`, extended to keep the rank fields it currently discards |
+| Feature guide dialog | Follow `ScoutHelpDialogComponent` and `RatingsHelpDialogComponent` |
+| Demo storage | Follow `SeedGeneratorStorageService`, which keeps a versioned copy in the browser |
 | Score fetching | `smx573Client`, which needs a new "by player and chart" query |
 
 ### Related work, tracked separately
@@ -257,18 +296,22 @@ Tournaments are never deleted automatically, whether draft, running or submitted
 9. A helper joins by QR code without an account, is limited to helper actions on that one tournament, and loses access when removed or when the link is replaced.
 10. No tournament is ever deleted automatically, including one waiting for approval.
 11. A tournament with no start.gg event and no linked accounts can be completed by hand.
+12. A signed-out visitor takes a demo from the sample tournament to the review screen, on a phone and on a laptop, without the browser sending a single write request. A reload keeps their progress.
+13. The feature guide opens on every stage in both modes. In the demo, its "Live app only" labels match the disabled controls; the real runner shows none.
 
 ## Build order
 
 Each step is usable on its own.
 
 1. Rules engine with tests; single/double elimination first.
-2. Organizer role, tournament storage, setup, entrants, manual and rating-based seeding.
+2. Organizer role, tournament storage, setup, entrants, manual and rating-based seeding, feature guide.
 3. Match screen with manual scores, song picking, corrections, submission and admin approval. *First version that can run a real event, online only.*
 4. Helper link and QR code, public live page, cabinet queue.
 5. Offline lead device.
 6. Pools, Swiss, then heats.
 7. Leaderboard seeding and score suggestions.
 8. TV and stream views.
+
+Demo mode ([#87](https://github.com/MrKevinJLoftus/smx-tourney-db/issues/87)) can follow step 3 and does not depend on the later steps. The page must therefore load and save through one storage interface from step 2, with a server version and, later, a browser version.
 
 The command log in step 2 must be designed for offline use even though offline arrives in step 5; adding it later would mean rewriting storage.
