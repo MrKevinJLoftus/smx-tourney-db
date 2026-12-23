@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { Subject, Observable } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { throwError } from 'rxjs';
-import { AuthData } from '../models/general';
+import { AuthData, LoginResponse, UserAccount, UserRoles } from '../models/general';
 import { MessageService } from '../services/message.service';
 import { environment } from '../../environments/environment';
 
@@ -14,6 +14,7 @@ import { environment } from '../../environments/environment';
 export class AuthService {
   private isAuthenticated = false;
   private isAdmin = false;
+  private isOrganizer = false;
   private token?: string | null;
   private tokenTimer: any;
   private userId?: string | null;
@@ -41,6 +42,16 @@ export class AuthService {
     return this.isAdmin;
   }
 
+  /** Organizers and admins can create and run tournaments. */
+  getCanRunTournaments() {
+    return this.isAdmin || this.isOrganizer;
+  }
+
+  /** Request options that sign a request as the current user. */
+  authOptions() {
+    return { headers: { Authorization: `Bearer ${this.token}` } };
+  }
+
   getAuthStatusListener() {
     return this.authStatusListener.asObservable();
   }
@@ -50,8 +61,8 @@ export class AuthService {
    * Will always redirect user to home page.
    * Returns an Observable that can be subscribed to for loading state management.
    */
-  login(authData: AuthData): Observable<{token: string, expiresIn: number, userId: string, isAdmin: boolean}> {
-    return this.http.post<{token: string, expiresIn: number, userId: string, isAdmin: boolean}>(
+  login(authData: AuthData): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>(
       `${environment.apiUrl}/user/login`, authData)
       .pipe(
         tap((response) => {
@@ -59,7 +70,7 @@ export class AuthService {
             const token = response.token;
             this.token = token;
             const expiresInDuration = response.expiresIn;
-            this.loginSetup(expiresInDuration, response.userId, token, response.isAdmin || false);
+            this.loginSetup(expiresInDuration, response.userId, token, response);
             this.messageService.show('Login successful.');
           } else {
             this.logout(false);
@@ -79,9 +90,9 @@ export class AuthService {
    * Create a new user. If skipAutoLogin is true, the user will not be automatically logged in.
    * This is useful for super admins creating other users.
    */
-  createUser(email: string, password: string, skipAutoLogin: boolean = false) {
-    const authData: AuthData = {email, password};
-    return this.http.post<{token: string, expiresIn: number, userId: string, isAdmin: boolean}>(
+  createUser(email: string, password: string, skipAutoLogin: boolean = false, isOrganizer: boolean = false) {
+    const authData = {email, password, isOrganizer};
+    return this.http.post<LoginResponse>(
       `${environment.apiUrl}/user/signUp`, authData)
       .subscribe({ next: (response) => {
         if (skipAutoLogin) {
@@ -91,7 +102,7 @@ export class AuthService {
           this.token = token;
           if (token) {
             const expiresInDuration = response.expiresIn;
-            this.loginSetup(expiresInDuration, response.userId, token, response.isAdmin);
+            this.loginSetup(expiresInDuration, response.userId, token, response);
           }
         }
     }, error: (e) => {
@@ -111,6 +122,17 @@ export class AuthService {
     );
   }
 
+  /** Admin-only: every account with its roles. */
+  getUsers(): Observable<UserAccount[]> {
+    return this.http.get<UserAccount[]>(`${environment.apiUrl}/user`, this.authOptions());
+  }
+
+  /** Admin-only: grant or remove the organizer role. */
+  setOrganizer(userId: number, isOrganizer: boolean): Observable<UserAccount> {
+    return this.http.put<UserAccount>(
+      `${environment.apiUrl}/user/${userId}/organizer`, { isOrganizer }, this.authOptions());
+  }
+
   autoAuthUser() {
     const authInformation = this.getAuthData();
     if (!authInformation) {
@@ -123,15 +145,42 @@ export class AuthService {
       this.token = authInformation.token;
       this.isAuthenticated = true;
       this.userId = authInformation.userId;
+      this.setRoles(authInformation);
       this.setAuthTimer(expiresIn / 1000);
       this.authStatusListener.next(true);
+      this.refreshRoles();
     }
+  }
+
+  /** Picks up roles granted or removed since the last login. */
+  private refreshRoles() {
+    this.http.get<UserRoles>(`${environment.apiUrl}/user/me`, this.authOptions()).subscribe({
+      next: (roles) => {
+        if (!this.isAuthenticated) return;
+        this.setRoles(roles);
+        this.saveRoles(roles);
+        this.authStatusListener.next(true);
+      },
+      // Offline, or the server is down: keep the saved roles.
+      error: () => undefined
+    });
+  }
+
+  private setRoles({ isAdmin, isOrganizer }: UserRoles) {
+    this.isAdmin = isAdmin;
+    this.isOrganizer = isOrganizer;
+  }
+
+  private saveRoles({ isAdmin, isOrganizer }: UserRoles) {
+    localStorage.setItem('isAdmin', String(isAdmin));
+    localStorage.setItem('isOrganizer', String(isOrganizer));
   }
 
   logout(navigateAway: boolean = true) {
     const wasAuthenticated = this.isAuthenticated === true;
     this.token = null;
     this.isAuthenticated = false;
+    this.setRoles({ isAdmin: false, isOrganizer: false });
     this.authStatusListener.next(false);
     clearTimeout(this.tokenTimer);
     this.clearAuthData();
@@ -143,15 +192,15 @@ export class AuthService {
     }
   }
 
-  private loginSetup(expiresInDuration: number, userId: string, token: string, isAdmin: boolean) {
+  private loginSetup(expiresInDuration: number, userId: string, token: string, roles: UserRoles) {
     this.setAuthTimer(expiresInDuration);
     this.isAuthenticated = true;
-    this.isAdmin = isAdmin;
+    this.setRoles(roles);
     this.userId = userId;
     this.authStatusListener.next(true);
     const now = new Date();
     const expirationDate = new Date(now.getTime() + expiresInDuration * 1000);
-    this.saveAuthData(token, expirationDate, this.userId, this.isAdmin);
+    this.saveAuthData(token, expirationDate, this.userId, roles);
     this.postLoginNavigation();
   }
 
@@ -161,11 +210,11 @@ export class AuthService {
     }, duration * 1000);
   }
 
-  private saveAuthData(token: string, expirationDate: Date, userId: string, isAdmin: boolean) {
+  private saveAuthData(token: string, expirationDate: Date, userId: string, roles: UserRoles) {
     localStorage.setItem('token', token);
     localStorage.setItem('expiration', expirationDate.toISOString());
     localStorage.setItem('userId', userId);
-    localStorage.setItem('isAdmin', isAdmin.toString())
+    this.saveRoles(roles);
   }
 
   private clearAuthData() {
@@ -173,13 +222,13 @@ export class AuthService {
     localStorage.removeItem('expiration');
     localStorage.removeItem('userId');
     localStorage.removeItem('isAdmin');
+    localStorage.removeItem('isOrganizer');
   }
 
   private getAuthData() {
     const token = localStorage.getItem('token');
     const expirationDate = localStorage.getItem('expiration');
     const userId = localStorage.getItem('userId');
-    const isAdmin = localStorage.getItem('isAdmin');
     if (!token || !expirationDate) {
       return;
     }
@@ -187,7 +236,8 @@ export class AuthService {
       token,
       expirationDate: new Date(expirationDate),
       userId,
-      isAdmin: isAdmin === "true"
+      isAdmin: localStorage.getItem('isAdmin') === 'true',
+      isOrganizer: localStorage.getItem('isOrganizer') === 'true'
     };
   }
 

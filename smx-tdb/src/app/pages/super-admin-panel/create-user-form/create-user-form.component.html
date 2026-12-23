@@ -18,9 +18,11 @@
         Password is required
       </mat-error>
       <mat-error *ngIf="userForm.get('password')?.hasError('minlength')">
-        Password must be at least 6 characters
+        Password must be at least 16 characters
       </mat-error>
     </mat-form-field>
+
+    <mat-checkbox formControlName="isOrganizer">Organizer (can create and run tournaments)</mat-checkbox>
   </div>
 
   <button mat-raised-button color="primary" type="submit" [disabled]="userForm.invalid || isSubmitting">

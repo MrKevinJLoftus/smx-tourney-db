@@ -50,7 +50,7 @@ function resolveMatches(phase) {
       phaseId: phase.id,
       bracket: match.bracket,
       round: match.round,
-      bestOf: match.bestOf,
+      rules: match.rules,
       sources: match.sources,
     };
     const record = getOwn(phase.records, match.key);
@@ -68,7 +68,7 @@ function resolveMatches(phase) {
     const players = match.sources.map(occupant);
     const known = !players.includes(null);
     const playable = known && !players.includes(BYE);
-    const tally = playable ? tallyMatch(record?.songs || [], players, match.bestOf) : null;
+    const tally = playable ? tallyMatch(record?.songs || [], players, match.rules.bestOf) : null;
     const outcome = known ? decide(players, record) : null;
     resolved.set(match.key, {
       ...base,
