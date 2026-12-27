@@ -1,0 +1,49 @@
+<div class="row">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+    <mat-label>Best of</mat-label>
+    <mat-select [value]="rules().bestOf" [disabled]="disabled()" (valueChange)="set('bestOf', $event)">
+      @for (n of bestOfChoices; track n) { <mat-option [value]="n">{{ n }}</mat-option> }
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Difficulties</mat-label>
+    <mat-select multiple [value]="rules().difficulties" [disabled]="disabled()" (valueChange)="set('difficulties', $event)">
+      @for (d of difficulties; track d) { <mat-option [value]="d">{{ d }}</mat-option> }
+    </mat-select>
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+    <mat-label>Lowest level</mat-label>
+    <input matInput type="number" min="1" max="30" [value]="rules().levelMin" [disabled]="disabled()" (change)="setNumber('levelMin', $event)" />
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+    <mat-label>Highest level</mat-label>
+    <input matInput type="number" min="1" max="30" [value]="rules().levelMax" [disabled]="disabled()" (change)="setNumber('levelMax', $event)" />
+  </mat-form-field>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Songs are</mat-label>
+    <mat-select [value]="rules().songPicking" [disabled]="disabled()" (valueChange)="set('songPicking', $event)">
+      <mat-option value="draw">Drawn at random</mat-option>
+      <mat-option value="free">Picked by players</mat-option>
+    </mat-select>
+  </mat-form-field>
+  @if (rules().songPicking === 'draw') {
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+      <mat-label>Charts drawn</mat-label>
+      <input matInput type="number" min="1" max="30" [value]="rules().drawCount" [disabled]="disabled()" (change)="setNumber('drawCount', $event)" />
+    </mat-form-field>
+    @for (count of counts; track count.key) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+        <mat-label>{{ count.label }}</mat-label>
+        <input matInput type="number" min="0" max="5" [value]="rules()[count.key]" [disabled]="disabled()" (change)="setNumber(count.key, $event)" />
+      </mat-form-field>
+    }
+    @if (orderChoices().length > 1) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+        <mat-label>Order</mat-label>
+        <mat-select [value]="currentOrder()" [disabled]="disabled()" (valueChange)="setOrder($event)">
+          @for (choice of orderChoices(); track choice.key) { <mat-option [value]="choice.key">{{ choice.label }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    }
+  }
+</div>

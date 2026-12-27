@@ -30,7 +30,8 @@ export class CreateUserFormComponent implements OnInit {
   initializeForm(): void {
     this.userForm = this.fb.group({
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(6)]]
+      password: ['', [Validators.required, Validators.minLength(16)]],
+      isOrganizer: [false]
     });
   }
 
@@ -44,7 +45,7 @@ export class CreateUserFormComponent implements OnInit {
       const password = formValue.password;
 
       // Create user without auto-login (skipAutoLogin = true)
-      this.authService.createUser(email, password, true);
+      this.authService.createUser(email, password, true, !!formValue.isOrganizer);
       
       // Reset form and loading state after a brief delay
       // The AuthService handles success/error messaging

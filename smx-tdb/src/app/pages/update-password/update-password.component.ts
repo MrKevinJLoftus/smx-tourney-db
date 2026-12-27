@@ -34,7 +34,7 @@ export class UpdatePasswordComponent implements OnInit {
   initializeForm(): void {
     this.passwordForm = this.fb.group({
       currentPassword: ['', [Validators.required]],
-      newPassword: ['', [Validators.required, Validators.minLength(6)]],
+      newPassword: ['', [Validators.required, Validators.minLength(16)]],
       confirmPassword: ['', Validators.required]
     }, { validators: [this.passwordMatchValidator] });
   }

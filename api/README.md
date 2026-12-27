@@ -153,6 +153,16 @@ SMX_TDB_JWT_KEY=change-me-to-a-long-random-secret
 
 `POST /api/song/catalog/preview` and `POST /api/song/catalog/import` `{ applyLevelChanges?: boolean }` (admin only) sync `song` / `song_x_chart` with the ddr.tools StepManiaX song data. Songs match on title + artist, and charts on song + mode (e.g. `Hard+`). Missing songs and charts are added; level re-rates are applied only with `applyLevelChanges`; nothing is deleted.
 
+## Tournament runner
+
+`/api/tournament` stores tournaments run at `/run`. Apply `migration_add_tournament.sql` first. Admins grant the organizer role on the **Accounts** page. Organizers see only their own tournaments; admins see all. See the [spec](../docs/specs/tournament-runner.md).
+
+- `POST /:id/commands` `{ baseRevision, deviceId, commands: [{ id, command }] }` applies [`tourney-engine`](../tourney-engine/README.md) commands, all or nothing. Commands already applied are skipped, so a batch can be sent again. A batch based on an old revision gets a 409 listing the commands it missed.
+- `POST /startgg-entrants` `{ url }` reads an event's signups (requires `START_GG_API_KEY`).
+- `PUT /players/:playerId/smx-account` `{ smxAccountId }` links a player to their StatManiaX account. Only admins can change an existing link.
+
+`npm test -w api` runs its tests. They write to the database, so they are skipped unless `CLEARDB_DB` ends in `_test`. That database needs every migration applied.
+
 ### Weekly challenge
 
 `GET /api/weekly-challenge?week=<offset>` (public) returns the Easy, Hard, Wild, Dual and Full challenge leaderboards for a Monday–Sunday week; `week` is `0` for the current week (default), `-1` for last week, and so on, back to `WEEKLY_CHALLENGE_LAUNCH_WEEK` and at most 8 weeks; older weeks are rejected, and without a launch week only the current week is available. The response's `minWeekOffset` is the oldest `week` allowed. Each difficulty gets 3 charts (including `+` charts), one drawn from each third of that difficulty's level range (or from admin-set buckets, below). The draw is seeded by the week, so it is the same on every restart. Scores are each player's first play of the chart within the week at 100% speed or faster (80% and 90% plays are ignored, and later retries don't count), read from the [smx.573.no](https://smx.573.no/browser) score browser API and cached in memory. The overall standings sum a player's first score on each of the 3 charts; equal scores share a rank. Add `refresh=1` to refetch scores from smx.573.no instead of serving the cache; this is ignored if the cached scores are less than a minute old.
@@ -189,7 +199,7 @@ node -r dotenv/config scripts/test-startgg-import-queries.js
 
 | Prefix | Purpose |
 |--------|---------|
-| `/api/user` | Login, signup (admin), password update |
+| `/api/user` | Login, signup (admin), password update, organizer role (admin) |
 | `/api/event` | Tournament events |
 | `/api/player` | Players |
 | `/api/eventPlayer` | Event entrants |
@@ -201,6 +211,7 @@ node -r dotenv/config scripts/test-startgg-import-queries.js
 | `/api/tourney-import` | Admin blamethepads / ddr.tools results import |
 | `/api/weekly-challenge` | Public weekly challenge leaderboards (smx.573.no scores) |
 | `/api/seed` | Seed helpers |
+| `/api/tournament` | Tournament runner (organizers and admins) |
 
 Mutating admin routes require a valid JWT (`Authorization: Bearer <token>`) from `POST /api/user/login`.
 

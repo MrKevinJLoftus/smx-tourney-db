@@ -1,0 +1,101 @@
+@if (session.isStarted()) {
+  <p class="muted">Entrants can't be added or removed while a bracket exists. Undo the bracket to change them.</p>
+} @else {
+  <mat-card>
+    <mat-card-content>
+      <h2>Add entrants</h2>
+      <form class="row" (submit)="$event.preventDefault(); addTyped()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <mat-label>Name</mat-label>
+          <input matInput maxlength="100" [formControl]="search" [matAutocomplete]="players" />
+          <mat-autocomplete #players="matAutocomplete" [displayWith]="displayPlayer" (optionSelected)="addPlayer($event.option.value)">
+            @for (player of suggestions(); track player.id) {
+              <mat-option [value]="player">{{ player.username }}</mat-option>
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+        <button mat-flat-button type="submit">Add as new name</button>
+      </form>
+      <p class="muted">Pick a suggestion to add a player already on this site.</p>
+
+      <mat-accordion>
+        <mat-expansion-panel>
+          <mat-expansion-panel-header><mat-panel-title>Import from start.gg</mat-panel-title></mat-expansion-panel-header>
+          <form class="row" (submit)="$event.preventDefault(); importStartGg()">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+              <mat-label>start.gg event link</mat-label>
+              <input matInput type="url" [formControl]="startGgUrl" placeholder="https://www.start.gg/tournament/…/event/…" />
+            </mat-form-field>
+            <button mat-flat-button type="submit" [disabled]="isImporting()">{{ isImporting() ? 'Importing…' : 'Import' }}</button>
+          </form>
+          <p class="muted">Import again at any time to add new signups. Nobody is removed or renamed.</p>
+        </mat-expansion-panel>
+        <mat-expansion-panel>
+          <mat-expansion-panel-header><mat-panel-title>Paste a list</mat-panel-title></mat-expansion-panel-header>
+          <form (submit)="$event.preventDefault(); addPasted()">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" style="width: 100%">
+              <mat-label>One name per line</mat-label>
+              <textarea matInput rows="6" [formControl]="pasted"></textarea>
+            </mat-form-field>
+            <button mat-flat-button type="submit" style="margin-top: 8px">Add all</button>
+          </form>
+        </mat-expansion-panel>
+      </mat-accordion>
+    </mat-card-content>
+  </mat-card>
+}
+
+<mat-card>
+  <mat-card-content>
+    <div class="row">
+      <h2>{{ entrants().length }} {{ entrants().length === 1 ? 'entrant' : 'entrants' }}</h2>
+      <span class="muted">{{ checkedInCount() }} checked in</span>
+      @if (!session.isStarted() && checkedInCount() < entrants().length) {
+        <button mat-button type="button" class="push" (click)="dropAbsent()">Drop everyone not checked in</button>
+      }
+    </div>
+    @if (certainMatches().length; as count) {
+      <p>
+        {{ count }} {{ count === 1 ? 'entrant has' : 'entrants have' }} the same name as one player on this site.
+        <button mat-stroked-button type="button" (click)="linkCertain()">Link {{ count === 1 ? 'them' : 'all ' + count }}</button>
+      </p>
+    }
+    @for (entrant of entrants(); track entrant.id) {
+      <div class="list-row">
+        <mat-checkbox
+          [checked]="entrant.checkedIn"
+          [aria-label]="entrant.name + ' checked in'"
+          (change)="setCheckedIn(entrant, $event.checked)"
+        ></mat-checkbox>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <input matInput maxlength="100" #entrantName [attr.aria-label]="'Name of ' + entrant.name" [value]="entrant.name" (change)="rename(entrant, entrantName)" />
+        </mat-form-field>
+
+        @let found = matchesFor(entrant);
+        @if (entrant.playerId) {
+          <span class="tag">Player linked</span>
+        } @else if (found.length === 1) {
+          <button mat-button type="button" (click)="linkPlayer(entrant, found[0])">Link to {{ found[0].username }}</button>
+        } @else if (found.length) {
+          <button mat-button type="button" (click)="openLink(entrant, 'player')">{{ found.length }} players match. Choose…</button>
+        } @else {
+          <span class="tag">No player linked</span>
+        }
+        @if (entrant.smxAccountId) { <span class="tag">SMX linked</span> }
+
+        <button mat-icon-button type="button" [attr.aria-label]="'More for ' + entrant.name" [matMenuTriggerFor]="menu">
+          <mat-icon>more_vert</mat-icon>
+        </button>
+        <mat-menu #menu="matMenu">
+          <button mat-menu-item type="button" (click)="openLink(entrant, 'player')">{{ entrant.playerId ? 'Change player…' : 'Link to a player…' }}</button>
+          @if (entrant.playerId) { <button mat-menu-item type="button" (click)="unlink(entrant, 'playerId')">Unlink player</button> }
+          <button mat-menu-item type="button" (click)="openLink(entrant, 'smx')">{{ entrant.smxAccountId ? 'Change SMX account…' : 'Link to an SMX account…' }}</button>
+          @if (entrant.smxAccountId) { <button mat-menu-item type="button" (click)="unlink(entrant, 'smxAccountId')">Unlink SMX account</button> }
+          @if (!session.isStarted()) { <button mat-menu-item type="button" (click)="remove(entrant)">Remove</button> }
+        </mat-menu>
+      </div>
+    } @empty {
+      <p class="muted">Nobody has been added yet.</p>
+    }
+  </mat-card-content>
+</mat-card>

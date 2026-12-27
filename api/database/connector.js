@@ -21,6 +21,15 @@ function queryOnConnection(connection, query, params) {
   });
 }
 
+const MAX_LOGGED_PARAMS = 300;
+
+/** Cut short, since a tournament's whole state can be one parameter. */
+function describeParams(params) {
+  if (!params.length) return '';
+  const text = params.map((p) => (typeof p === 'string' ? p.slice(0, MAX_LOGGED_PARAMS) : p)).join().slice(0, MAX_LOGGED_PARAMS);
+  return ` with params ${text}`;
+}
+
 /**
  * Execute a query. Pass an optional `connection` (e.g. from `withTransaction`) to run on that connection without closing it.
  * @param {string} query
@@ -31,14 +40,14 @@ exports.executeMysqlQuery = async (query, params, connection) => {
   const p = params !== undefined && params !== null ? params : [];
   if (connection) {
     console.log(
-      `Querying MySQL (tx): ${query}${p.length ? ` with params ${p.join()}` : ''}`
+      `Querying MySQL (tx): ${query}${describeParams(p)}`
     );
     return queryOnConnection(connection, query, p);
   }
   return new Promise((resolve, reject) => {
     const conn = createConnection();
     console.log(
-      `Querying MySQL: ${query}${p.length ? ` with params ${p.join()}` : ''}`
+      `Querying MySQL: ${query}${describeParams(p)}`
     );
     conn.query(query, p, (error, results) => {
       if (error) {

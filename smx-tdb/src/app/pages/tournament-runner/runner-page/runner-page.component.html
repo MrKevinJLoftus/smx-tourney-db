@@ -1,0 +1,45 @@
+<div class="runner">
+  <a mat-button routerLink="/run"><mat-icon>arrow_back</mat-icon> All tournaments</a>
+
+  @let state = session.state();
+  @if (session.loadError()) {
+    <p class="error" role="alert">
+      {{ session.loadError() }} <button mat-button type="button" (click)="session.reload()">Try again</button>
+    </p>
+  } @else if (state) {
+    <div class="header">
+      <h1>{{ state.details.name }}</h1>
+      <span class="muted" aria-live="polite">{{ session.unsaved().length ? 'Saving…' : 'Saved' }}</span>
+      <button mat-icon-button type="button" aria-label="What you can do here" matTooltip="What you can do here" (click)="openGuide()">
+        <mat-icon>info</mat-icon>
+      </button>
+    </div>
+
+    @if (session.saveError()) {
+      <p class="error" role="alert">
+        Not saved yet: {{ session.saveError() }} Keep this page open.
+        <button mat-button type="button" (click)="session.flush()">Try now</button>
+      </p>
+    }
+
+    <nav class="stages" aria-label="Stages">
+      @for (item of stages; track item.id; let i = $index) {
+        <a
+          [routerLink]="[]"
+          [queryParams]="{ stage: item.id }"
+          [class.active]="item.id === stage()"
+          [attr.aria-current]="item.id === stage() ? 'step' : null"
+        >{{ i + 1 }}. {{ item.label }}</a>
+      }
+    </nav>
+
+    @switch (stage()) {
+      @case ('setup') { <app-setup-stage /> }
+      @case ('entrants') { <app-entrants-stage /> }
+      @case ('seeding') { <app-seeding-stage /> }
+      @case ('bracket') { <app-bracket-stage /> }
+    }
+  } @else {
+    <mat-spinner diameter="40"></mat-spinner>
+  }
+</div>

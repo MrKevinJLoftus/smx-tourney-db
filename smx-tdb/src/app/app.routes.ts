@@ -25,9 +25,10 @@ export const routes: Routes = [
   { path: 'player/:id', component: PlayerDetailComponent, data: { title: 'Player' } },
   { path: 'event/:id', component: EventDetailComponent, data: { title: 'Event' } },
   { path: 'match/:id', component: MatchDetailComponent, data: { title: 'Match' } },
-  { path: 'admin-panel', component: AdminPanelComponent, canActivate: [AuthGuard], data: { title: 'Admin Panel' }},
-  { path: 'super-admin-panel', component: SuperAdminPanelComponent, canActivate: [AuthGuard], data: { title: 'Super Admin Panel' }},
+  { path: 'admin-panel', component: AdminPanelComponent, canActivate: [AuthGuard], data: { title: 'Admin Panel', requires: 'admin' }},
+  { path: 'super-admin-panel', component: SuperAdminPanelComponent, canActivate: [AuthGuard], data: { title: 'Super Admin Panel', requires: 'admin' }},
   { path: 'update-password', component: UpdatePasswordComponent, canActivate: [AuthGuard], data: { title: 'Update Password' } },
+  { path: 'run', loadChildren: () => import('./pages/tournament-runner/tournament-runner.routes').then(m => m.TOURNAMENT_RUNNER_ROUTES), canActivate: [AuthGuard], data: { title: 'Run a Tournament', requires: 'organizer' } },
   { path: 'login', loadChildren: () => import('./pages/login/login.module').then(m => m.LoginModule), data: { title: 'Login' } },
   { path: '**', redirectTo: '/' }
 ];

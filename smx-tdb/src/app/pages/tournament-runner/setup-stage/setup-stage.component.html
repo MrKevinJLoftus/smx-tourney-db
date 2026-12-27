@@ -1,0 +1,148 @@
+<mat-card>
+  <mat-card-content>
+    <h2>Details</h2>
+    <form [formGroup]="details" (ngSubmit)="saveDetails()">
+      <div class="row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <mat-label>Name</mat-label>
+          <input matInput formControlName="name" maxlength="100" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Date</mat-label>
+          <input matInput type="date" formControlName="date" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <mat-label>Location</mat-label>
+          <input matInput formControlName="location" maxlength="200" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" style="flex-basis: 100%">
+          <mat-label>Description</mat-label>
+          <textarea matInput formControlName="description" maxlength="500" rows="2"></textarea>
+        </mat-form-field>
+        <button mat-flat-button type="submit" [disabled]="details.invalid || !details.dirty">Save details</button>
+      </div>
+    </form>
+  </mat-card-content>
+</mat-card>
+
+<mat-card>
+  <mat-card-content>
+    <div class="row">
+      <h2>Format</h2>
+      @if (!session.isStarted()) {
+        <button mat-button type="button" class="push" (click)="loadCopySources()">Copy settings from…</button>
+      }
+    </div>
+
+    @if (session.isStarted()) {
+      <p class="muted">The format is locked while a bracket exists. Undo the bracket to change it.</p>
+    }
+
+    @if (copySources(); as sources) {
+      @if (sources.length) {
+        <p class="muted">This replaces the phases, round rules and cabinets here.</p>
+        @for (source of sources; track source.id) {
+          <div class="list-row">
+            <span class="name">{{ source.name }}</span>
+            <button mat-button type="button" class="push" [attr.aria-label]="'Copy from ' + source.name" (click)="copyFrom(source)">Copy</button>
+          </div>
+        }
+      } @else {
+        <p class="muted">There are no other tournaments to copy from.</p>
+      }
+      <button mat-button type="button" (click)="copySources.set(null)">Cancel</button>
+    }
+
+    @for (phase of phases(); track phase.id; let i = $index, last = $last) {
+      <section class="list-row stack" [attr.aria-label]="phase.name">
+        <div class="row">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+            <mat-label>Phase name</mat-label>
+            <input matInput maxlength="100" #phaseName [value]="phase.name" [disabled]="session.isStarted()" (change)="changePhase(i, { name: phaseName.value })" />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Format</mat-label>
+            <mat-select [value]="phase.format" [disabled]="session.isStarted()" (valueChange)="setFormat(i, $event)">
+              <mat-option value="doubleElimination">Double elimination</mat-option>
+              <mat-option value="singleElimination">Single elimination</mat-option>
+            </mat-select>
+          </mat-form-field>
+          @if (!last) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow">
+              <mat-label>Players advancing</mat-label>
+              <input matInput type="number" min="2" [value]="phase.advanceCount" [disabled]="session.isStarted()" (change)="setAdvanceCount(i, $event)" />
+            </mat-form-field>
+          }
+          @if (phase.format === 'singleElimination') {
+            <mat-checkbox [checked]="!!phase.thirdPlaceMatch" [disabled]="session.isStarted()" (change)="changePhase(i, { thirdPlaceMatch: $event.checked })">
+              Third-place match
+            </mat-checkbox>
+          } @else {
+            <mat-checkbox [checked]="phase.grandFinalReset !== false" [disabled]="session.isStarted()" (change)="changePhase(i, { grandFinalReset: $event.checked })">
+              Grand final reset
+            </mat-checkbox>
+          }
+          @if (!session.isStarted()) {
+            <button mat-icon-button type="button" class="push" [attr.aria-label]="'Remove ' + phase.name" (click)="removePhase(i)">
+              <mat-icon>delete</mat-icon>
+            </button>
+          }
+        </div>
+
+        <app-rules-form [rules]="rulesOf(phase)" [disabled]="session.isStarted()" (rulesChange)="changePhase(i, { rules: $event })" />
+
+        @for (round of roundsWithRules(phase); track round.key) {
+          <div>
+            <div class="row">
+              <h3>{{ round.label }}</h3>
+              @if (!session.isStarted()) {
+                <button mat-button type="button" (click)="removeRoundRules(i, round.key)">Use phase rules</button>
+              }
+            </div>
+            <app-rules-form [rules]="roundRulesOf(phase, round.key)" [disabled]="session.isStarted()" (rulesChange)="setRoundRules(i, round.key, $event)" />
+          </div>
+        }
+        @if (!session.isStarted()) {
+          <button mat-button type="button" style="align-self: flex-start" [matMenuTriggerFor]="rounds">Different rules for a round…</button>
+          <mat-menu #rounds="matMenu">
+            @for (round of roundsWithoutRules(phase); track round.key) {
+              <button mat-menu-item type="button" (click)="addRoundRules(i, round.key)">{{ round.label }}</button>
+            }
+          </mat-menu>
+        }
+      </section>
+    } @empty {
+      <p class="muted">Add a phase to choose the bracket type and rules.</p>
+    }
+
+    @if (!session.isStarted()) {
+      @if (phasesError()) { <p class="error" role="alert">{{ phasesError() }}</p> }
+      <div class="row">
+        <button mat-stroked-button type="button" (click)="addPhase()">Add phase</button>
+        @if (phasesChanged()) {
+          <button mat-flat-button type="button" [disabled]="!!phasesError()" (click)="savePhases()">Save format</button>
+          <button mat-button type="button" (click)="discardPhases()">Discard changes</button>
+        }
+      </div>
+    }
+  </mat-card-content>
+</mat-card>
+
+<mat-card>
+  <mat-card-content>
+    <h2>Cabinets</h2>
+    @for (cabinet of cabinets(); track cabinet.id) {
+      <div class="list-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+          <mat-label>Name</mat-label>
+          <input matInput maxlength="100" #cabinetName [value]="cabinet.name" (change)="renameCabinet(cabinet, cabinetName)" />
+        </mat-form-field>
+        <mat-slide-toggle [checked]="cabinet.onStream" (change)="changeCabinet(cabinet, { onStream: $event.checked })">On stream</mat-slide-toggle>
+        <button mat-icon-button type="button" [attr.aria-label]="'Remove ' + cabinet.name" (click)="removeCabinet(cabinet)">
+          <mat-icon>delete</mat-icon>
+        </button>
+      </div>
+    }
+    <button mat-stroked-button type="button" (click)="addCabinet()">Add cabinet</button>
+  </mat-card-content>
+</mat-card>

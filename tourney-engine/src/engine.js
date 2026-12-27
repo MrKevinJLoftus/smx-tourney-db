@@ -1,5 +1,6 @@
 const { fail, EngineError } = require('./errors');
 const { buildBracket } = require('./bracket');
+const { parseRules } = require('./rules');
 const { BYE, getOwn, resolveMatches, isComplete, placements } = require('./resolve');
 
 const STATE_VERSION = 1;
@@ -9,8 +10,18 @@ const FORMATS = ['singleElimination', 'doubleElimination'];
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ROUND_KEY_PATTERN = /^(?:[WL]-?[1-9]\d?|F[12]|T1)$/;
 
-function createTournament() {
-  return { version: STATE_VERSION, entrants: {}, seeds: [], phases: [] };
+function createTournament(details = {}) {
+  return {
+    version: STATE_VERSION,
+    details: { name: '', date: null, location: '', description: '', ...details },
+    cabinets: [],
+    entrants: {},
+    /** start.gg entrants removed by hand, so that importing again doesn't bring them back. */
+    removedStartGgIds: [],
+    seeds: [],
+    seeding: { source: 'signup', fetchedAt: null, ratings: {}, movedIds: [] },
+    phases: [],
+  };
 }
 
 // ---------- Validation ----------
@@ -22,21 +33,34 @@ function requireId(value, label) {
   return value;
 }
 
+function optionalText(value, label, maxLength) {
+  if (value !== undefined && typeof value !== 'string') fail('INVALID_COMMAND', `${label} must be text.`);
+  const text = (value || '').trim();
+  if (text.length > maxLength) fail('INVALID_COMMAND', `${label} can be at most ${maxLength} characters.`);
+  return text;
+}
+
 function requireName(value, label) {
-  const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || name.length > 100) fail('INVALID_COMMAND', `${label} must be 1-100 characters.`);
-  return name;
+  return optionalText(value, label, 100) || fail('INVALID_COMMAND', `${label} is required.`);
+}
+
+function optionalDate(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) {
+    fail('INVALID_COMMAND', 'The date must be a real day, as YYYY-MM-DD.');
+  }
+  return value;
+}
+
+/** A positive whole number, or null to clear it. */
+function optionalNumber(value, label) {
+  if (value === null || (Number.isSafeInteger(value) && value > 0)) return value;
+  return fail('INVALID_COMMAND', `${label} must be a positive whole number.`);
 }
 
 function requireArray(value, label) {
   if (!Array.isArray(value)) fail('INVALID_COMMAND', `${label} must be a list.`);
-  return value;
-}
-
-function requireBestOf(value) {
-  if (!Number.isInteger(value) || value < 1 || value > 15 || value % 2 === 0) {
-    fail('INVALID_COMMAND', 'bestOf must be an odd number from 1 to 15.');
-  }
   return value;
 }
 
@@ -126,8 +150,8 @@ function parsePhase(raw, isLast) {
     id: requireId(raw.id, 'Phase id'),
     name: requireName(raw.name, 'Phase name'),
     format: raw.format,
-    bestOf: requireBestOf(raw.bestOf),
-    bestOfByRound: {},
+    rules: parseRules(raw.rules),
+    roundRules: {},
     advanceCount: null,
     seeds: null,
     bracket: null,
@@ -138,9 +162,10 @@ function parsePhase(raw, isLast) {
   } else {
     phase.grandFinalReset = optionalBoolean(raw.grandFinalReset, true, 'grandFinalReset');
   }
-  for (const [key, bestOf] of Object.entries(raw.bestOfByRound || {})) {
+  for (const [key, changes] of Object.entries(raw.roundRules || {})) {
     if (!ROUND_KEY_PATTERN.test(key)) fail('INVALID_COMMAND', `Unknown round "${key}".`);
-    phase.bestOfByRound[key] = requireBestOf(bestOf);
+    parseRules(changes, phase.rules);
+    phase.roundRules[key] = changes;
   }
   if (!isLast) {
     if (!Number.isInteger(raw.advanceCount) || raw.advanceCount < 2) {
@@ -152,11 +177,11 @@ function parsePhase(raw, isLast) {
 }
 
 /** Rounds can be named from the start ("W1") or from the end ("W-1" is the last winners round). */
-function bestOfForRound(phase, bracketMatch, lastRounds) {
+function rulesForRound(phase, bracketMatch, lastRounds) {
   const letter = bracketMatch.key[0];
   const fromEnd = `${letter}-${lastRounds[letter] - bracketMatch.round + 1}`;
-  const byRound = phase.bestOfByRound;
-  return byRound[fromEnd] ?? byRound[`${letter}${bracketMatch.round}`] ?? phase.bestOf;
+  const byRound = phase.roundRules;
+  return parseRules(byRound[fromEnd] ?? byRound[`${letter}${bracketMatch.round}`], phase.rules);
 }
 
 /** The entrants a phase starts with, in seed order. */
@@ -206,29 +231,85 @@ function clearPhase(phase) {
 // ---------- Commands. Each may change `state`, which is a private copy. ----------
 
 const COMMANDS = {
-  addEntrant(state, { entrantId, name }) {
-    requireNothingStarted(state);
-    insertEntrant(state, entrantId, name);
-    state.seeds.push(entrantId);
+  setDetails(state, { details }) {
+    const { name, date, location, description } = details || {};
+    state.details = {
+      name: requireName(name, 'Tournament name'),
+      date: optionalDate(date),
+      location: optionalText(location, 'Location', 200),
+      description: optionalText(description, 'Description', 500),
+    };
   },
 
-  renameEntrant(state, { entrantId, name }) {
-    requireEntrant(state, entrantId).name = requireName(name, 'Name');
+  setCabinets(state, { cabinets }) {
+    requireArray(cabinets, 'cabinets');
+    if (cabinets.length > 50) fail('INVALID_COMMAND', 'The limit is 50 cabinets.');
+    state.cabinets = cabinets.map((raw) => ({
+      id: requireId(raw?.id, 'Cabinet id'),
+      name: requireName(raw.name, 'Cabinet name'),
+      onStream: optionalBoolean(raw.onStream, false, 'onStream'),
+    }));
+    requireNoDuplicates(state.cabinets.map((c) => c.id), 'Cabinet ids');
+  },
+
+  addEntrant(state, command) {
+    requireNothingStarted(state);
+    insertEntrant(state, command);
+    state.seeds.push(command.entrantId);
+  },
+
+  /** Changes a name or link. Fields left out stay as they are. */
+  updateEntrant(state, command) {
+    const entrant = requireEntrant(state, command.entrantId);
+    if (command.name !== undefined) entrant.name = requireName(command.name, 'Name');
+    setLinks(state, entrant, command);
+  },
+
+  setCheckedIn(state, { entrantId, checkedIn }) {
+    if (typeof checkedIn !== 'boolean') fail('INVALID_COMMAND', 'checkedIn must be true or false.');
+    requireEntrant(state, entrantId).checkedIn = checkedIn;
   },
 
   removeEntrant(state, { entrantId }) {
     requireNothingStarted(state);
-    requireEntrant(state, entrantId);
+    const { startGgId } = requireEntrant(state, entrantId);
+    if (startGgId && !state.removedStartGgIds.includes(startGgId)) state.removedStartGgIds.push(startGgId);
     delete state.entrants[entrantId];
+    delete state.seeding.ratings[entrantId];
     state.seeds = state.seeds.filter((id) => id !== entrantId);
+    state.seeding.movedIds = state.seeding.movedIds.filter((id) => id !== entrantId);
   },
 
-  setSeeds(state, { entrantIds }) {
+  /** Replaces the whole order, for example from ratings. `movedIds` are placements made by hand. */
+  setSeeds(state, { entrantIds, source = 'signup', fetchedAt = null, ratings = {}, movedIds = [] }) {
     requireNothingStarted(state);
     if (!sameMembers(requireArray(entrantIds, 'entrantIds'), state.seeds)) {
       fail('INVALID_COMMAND', 'The seeds must list every entrant exactly once.');
     }
+    if (!['signup', 'ratings'].includes(source)) fail('INVALID_COMMAND', `Unknown seed source "${source}".`);
+    if (fetchedAt !== null && (typeof fetchedAt !== 'string' || Number.isNaN(Date.parse(fetchedAt)))) {
+      fail('INVALID_COMMAND', 'fetchedAt must be a time.');
+    }
+    for (const [entrantId, rating] of Object.entries(ratings)) {
+      requireEntrant(state, entrantId);
+      if (!Number.isFinite(rating)) fail('INVALID_COMMAND', 'Ratings must be numbers.');
+    }
+    requireArray(movedIds, 'movedIds').forEach((id) => requireEntrant(state, id));
+    requireNoDuplicates(movedIds, 'movedIds');
     state.seeds = [...entrantIds];
+    state.seeding = { source, fetchedAt, ratings, movedIds };
+  },
+
+  /** Moves one entrant to a seed number and marks them as placed by hand. */
+  moveSeed(state, { entrantId, seed }) {
+    requireNothingStarted(state);
+    requireEntrant(state, entrantId);
+    if (!Number.isInteger(seed) || seed < 1 || seed > state.seeds.length) {
+      fail('INVALID_COMMAND', `The seed must be from 1 to ${state.seeds.length}.`);
+    }
+    state.seeds = state.seeds.filter((id) => id !== entrantId);
+    state.seeds.splice(seed - 1, 0, entrantId);
+    if (!state.seeding.movedIds.includes(entrantId)) state.seeding.movedIds.push(entrantId);
   },
 
   setPhases(state, { phases }) {
@@ -251,7 +332,7 @@ const COMMANDS = {
     phase.seeds = seeds;
     phase.bracket = {
       size,
-      matches: matches.map((m) => ({ ...m, bestOf: bestOfForRound(phase, m, lastRounds) })),
+      matches: matches.map((m) => ({ ...m, rules: rulesForRound(phase, m, lastRounds) })),
     };
     phase.records = {};
   },
@@ -265,10 +346,11 @@ const COMMANDS = {
   },
 
   /** Fills an unused bye in the first phase, as the lowest seed that still fits. */
-  addLateEntrant(state, { phaseId, entrantId, name }) {
-    const phase = requireStartedPhase(state, phaseId);
+  addLateEntrant(state, command) {
+    const { entrantId } = command;
+    const phase = requireStartedPhase(state, command.phaseId);
     if (phase !== state.phases[0]) fail('INVALID_COMMAND', 'Late entrants can only join the first phase.');
-    insertEntrant(state, entrantId, name);
+    insertEntrant(state, command);
     state.seeds.push(entrantId);
 
     const original = phase.seeds;
@@ -285,7 +367,7 @@ const COMMANDS = {
   setSongs(state, command) {
     const { phase, match } = requireOpenMatch(state, command);
     const songs = requireArray(command.songs, 'songs').map(parseSong);
-    if (songs.length > match.bestOf) fail('TOO_MANY_SONGS', `This match has at most ${match.bestOf} songs.`);
+    if (songs.length > match.rules.bestOf) fail('TOO_MANY_SONGS', `This match has at most ${match.rules.bestOf} songs.`);
 
     const record = recordFor(phase, match);
     const tiebreakers = record.songs.filter((s) => s.tiebreaker);
@@ -386,13 +468,40 @@ const COMMANDS = {
   },
 };
 
-function insertEntrant(state, entrantId, name) {
+const LINKS = {
+  playerId: 'Player',
+  smxAccountId: 'SMX account',
+  startGgId: 'start.gg entrant',
+};
+
+function setLinks(state, entrant, command) {
+  for (const [key, label] of Object.entries(LINKS)) {
+    if (command[key] === undefined) continue;
+    const value = optionalNumber(command[key], `${label} id`);
+    const other = value && Object.values(state.entrants).find((e) => e.id !== entrant.id && e[key] === value);
+    if (other) fail('ALREADY_LINKED', `${label} is already linked to ${other.name}.`, { entrantId: other.id });
+    entrant[key] = value;
+  }
+}
+
+function insertEntrant(state, command) {
+  const { entrantId } = command;
   requireId(entrantId, 'Entrant id');
   // The bracket uses this word for an empty slot.
   if (entrantId === BYE) fail('INVALID_COMMAND', `An entrant id cannot be "${BYE}".`);
   if (getOwn(state.entrants, entrantId)) fail('DUPLICATE_ENTRANT', `Entrant "${entrantId}" already exists.`);
   if (state.seeds.length >= MAX_ENTRANTS) fail('TOO_MANY_ENTRANTS', `The limit is ${MAX_ENTRANTS} entrants.`);
-  state.entrants[entrantId] = { id: entrantId, name: requireName(name, 'Name'), disqualified: false };
+  const entrant = {
+    id: entrantId,
+    name: requireName(command.name, 'Name'),
+    playerId: null,
+    smxAccountId: null,
+    startGgId: null,
+    checkedIn: false,
+    disqualified: false,
+  };
+  setLinks(state, entrant, command);
+  state.entrants[entrantId] = entrant;
 }
 
 // ---------- Keeping the state consistent ----------
@@ -520,4 +629,12 @@ function getPhase(state, phaseId) {
   };
 }
 
-module.exports = { createTournament, applyCommand, getPhase };
+/** The settings of each phase without its bracket or results, ready for a `setPhases` command. */
+function getPhaseConfigs(state) {
+  return state.phases.map(({ seeds, bracket, records, advanceCount, ...config }) => ({
+    ...config,
+    ...(advanceCount === null ? {} : { advanceCount }),
+  }));
+}
+
+module.exports = { createTournament, applyCommand, getPhase, getPhaseConfigs };

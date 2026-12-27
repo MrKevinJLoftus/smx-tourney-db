@@ -4,23 +4,80 @@ export const BYE: 'BYE';
 export type Format = 'singleElimination' | 'doubleElimination';
 export type Chart = Record<string, unknown>;
 
-export interface Entrant {
+export type Difficulty = 'Beginner' | 'Easy' | 'Hard' | 'Wild' | 'Dual' | 'Full';
+export type SongAction = 'protect' | 'veto' | 'pocketPick';
+
+export const DIFFICULTIES: readonly Difficulty[];
+export const SONG_ACTIONS: readonly SongAction[];
+export const DEFAULT_RULES: Readonly<Rules>;
+
+export interface Details {
+  name: string;
+  /** YYYY-MM-DD */
+  date: string | null;
+  location: string;
+  description: string;
+}
+
+export interface Cabinet {
   id: string;
   name: string;
+  onStream: boolean;
+}
+
+/** Ids from outside the tournament. Null when not linked. */
+export interface EntrantLinks {
+  playerId: number | null;
+  smxAccountId: number | null;
+  startGgId: number | null;
+}
+
+export interface Entrant extends EntrantLinks {
+  id: string;
+  name: string;
+  checkedIn: boolean;
   disqualified: boolean;
+}
+
+export interface Rules {
+  /** Odd number of songs. */
+  bestOf: number;
+  /** `draw`: at random from the pool, then protects and vetoes. `free`: players choose. */
+  songPicking: 'draw' | 'free';
+  difficulties: Difficulty[];
+  levelMin: number;
+  levelMax: number;
+  drawCount: number;
+  /** The next three are per player. */
+  protects: number;
+  vetoes: number;
+  pocketPicks: number;
+  actionOrder: SongAction[];
+}
+
+export type SeedSource = 'signup' | 'ratings';
+
+export interface Seeding {
+  source: SeedSource;
+  /** ISO time the source was read. */
+  fetchedAt: string | null;
+  /** By entrant id. Entrants without one were not ranked by the source. */
+  ratings: Record<string, number>;
+  /** Entrants placed by hand since. */
+  movedIds: string[];
 }
 
 export interface PhaseConfig {
   id: string;
   name: string;
   format: Format;
-  /** Odd number of songs. */
-  bestOf: number;
+  /** Anything left out uses DEFAULT_RULES. */
+  rules?: Partial<Rules>;
   /**
-   * Overrides by round: W1, L2, F1 (grand final), F2 (its reset), T1 (third place).
+   * Changes by round: W1, L2, F1 (grand final), F2 (its reset), T1 (third place).
    * W-1 and L-1 count from the last round and take precedence.
    */
-  bestOfByRound?: Record<string, number>;
+  roundRules?: Record<string, Partial<Rules>>;
   /** Required on every phase but the last. */
   advanceCount?: number;
   /** Single elimination only. Default false. */
@@ -41,14 +98,18 @@ interface MatchRef {
 }
 
 export type Command = { resets?: Resets } & (
-  | { type: 'addEntrant'; entrantId: string; name: string }
-  | { type: 'renameEntrant'; entrantId: string; name: string }
+  | { type: 'setDetails'; details: Partial<Details> & { name: string } }
+  | { type: 'setCabinets'; cabinets: Cabinet[] }
+  | ({ type: 'addEntrant'; entrantId: string; name: string } & Partial<EntrantLinks>)
+  | ({ type: 'updateEntrant'; entrantId: string; name?: string } & Partial<EntrantLinks>)
+  | { type: 'setCheckedIn'; entrantId: string; checkedIn: boolean }
   | { type: 'removeEntrant'; entrantId: string }
-  | { type: 'setSeeds'; entrantIds: string[] }
+  | ({ type: 'setSeeds'; entrantIds: string[] } & Partial<Seeding>)
+  | { type: 'moveSeed'; entrantId: string; seed: number }
   | { type: 'setPhases'; phases: PhaseConfig[] }
   | { type: 'startPhase'; phaseId: string; tiebreakWinnerIds?: string[] }
   | { type: 'resetPhase'; phaseId: string }
-  | { type: 'addLateEntrant'; phaseId: string; entrantId: string; name: string }
+  | ({ type: 'addLateEntrant'; phaseId: string; entrantId: string; name: string } & Partial<EntrantLinks>)
   | ({ type: 'setSongs'; songs: { id: string; chart: Chart }[] } & MatchRef)
   | ({ type: 'addTiebreaker'; song: { id: string; chart: Chart } } & MatchRef)
   | ({ type: 'setScores'; songId: string; scores: Record<string, number | null> } & MatchRef)
@@ -62,14 +123,20 @@ export type Command = { resets?: Resets } & (
 /** Saved as JSON. Read brackets through getPhase rather than from `phases`. */
 export interface TournamentState {
   version: number;
+  details: Details;
+  cabinets: Cabinet[];
   entrants: Record<string, Entrant>;
+  /** start.gg entrants removed by hand, which importing again should skip. */
+  removedStartGgIds: number[];
   /** Entrant ids, best seed first. */
   seeds: string[];
+  seeding: Seeding;
   phases: (PhaseConfig & Record<string, unknown>)[];
 }
 
 export type ErrorCode =
   | 'ALREADY_DISQUALIFIED'
+  | 'ALREADY_LINKED'
   | 'DUPLICATE_ENTRANT'
   | 'INVALID_COMMAND'
   | 'MATCH_COMPLETE'
@@ -96,7 +163,7 @@ export type ErrorCode =
 export interface EngineFailure {
   code: ErrorCode;
   message: string;
-  details: { resets?: Resets; tiedEntrantIds?: string[]; spots?: number; songId?: string };
+  details: { resets?: Resets; tiedEntrantIds?: string[]; spots?: number; songId?: string; entrantId?: string };
 }
 
 export type CommandResult = { ok: true; state: TournamentState } | { ok: false; error: EngineFailure };
@@ -117,7 +184,7 @@ export interface Match {
   phaseId: string;
   bracket: 'winners' | 'losers' | 'final' | 'third';
   round: number;
-  bestOf: number;
+  rules: Rules;
   sources: SlotSource[];
   /** Two slots: an entrant id, BYE, or null while undecided. */
   players: (string | null)[];
@@ -148,7 +215,9 @@ export interface Phase {
   placements: { entrantId: string; place: number }[] | null;
 }
 
-export function createTournament(): TournamentState;
+export function createTournament(details?: Partial<Details>): TournamentState;
 export function applyCommand(state: TournamentState, command: Command): CommandResult;
 export function getPhase(state: TournamentState, phaseId: string): Phase | null;
+/** The settings of each phase without its results, ready for a `setPhases` command. */
+export function getPhaseConfigs(state: TournamentState): PhaseConfig[];
 export function drawCharts<T>(pool: readonly T[], count: number, random?: () => number): T[];

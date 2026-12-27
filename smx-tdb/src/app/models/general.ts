@@ -10,6 +10,22 @@ export enum MessageType {
   SUCCESS
 }
 
+export interface UserRoles {
+  isAdmin: boolean;
+  isOrganizer: boolean;
+}
+
+export interface UserAccount extends UserRoles {
+  id: number;
+  email: string;
+}
+
+export interface LoginResponse extends UserRoles {
+  token: string;
+  expiresIn: number;
+  userId: string;
+}
+
 export interface AuthData {
   email: string;
   password: string;

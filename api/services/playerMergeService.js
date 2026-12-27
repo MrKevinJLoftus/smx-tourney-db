@@ -191,6 +191,15 @@ async function mergePlayers({ keepId, absorbId, username }) {
       connection
     );
 
+    // After the delete, because two players can't share an account.
+    if (absorb.smx_account_id && !keep.smx_account_id) {
+      await dbconn.executeMysqlQuery(
+        queries.UPDATE_PLAYER_SMX_ACCOUNT,
+        [absorb.smx_account_id, keepPlayerId],
+        connection
+      );
+    }
+
     const survivor = await getPlayerRow(keepPlayerId, connection);
     return {
       player: survivor,

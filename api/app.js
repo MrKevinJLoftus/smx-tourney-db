@@ -18,12 +18,15 @@ const seedRoutes = require('./routes/seed');
 const scoutRoutes = require('./routes/scout');
 const tourneyImportRoutes = require('./routes/tourneyImport');
 const weeklyChallengeRoutes = require('./routes/weeklyChallenge');
+const tournamentRoutes = require('./routes/tournament');
 
 // middleware
 const requestLogger = require('./middleware/request-logger');
 
 const app = express();
 
+// A batch of tournament commands can hold several hundred entrants.
+app.use('/api/tournament', bodyParser.json({ limit: '1mb' }));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({extended:false}));
 app.use("/", express.static(path.join(__dirname, "ui")));
@@ -51,6 +54,7 @@ app.use("/api/seed", seedRoutes);
 app.use("/api/scout", scoutRoutes);
 app.use("/api/tourney-import", tourneyImportRoutes);
 app.use("/api/weekly-challenge", weeklyChallengeRoutes);
+app.use("/api/tournament", tournamentRoutes);
 
 
 app.use((req, res, next) => {
