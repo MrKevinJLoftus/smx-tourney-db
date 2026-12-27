@@ -5,9 +5,11 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { SharedModule } from '../../../shared/shared.module';
 import { BracketStageComponent } from '../bracket-stage/bracket-stage.component';
 import { TournamentSession } from '../data/tournament-session';
+import { EntrantLinker } from '../data/entrant-linker';
 import { EntrantsStageComponent } from '../entrants-stage/entrants-stage.component';
 import { FeatureGuideDialogComponent } from '../feature-guide/feature-guide-dialog.component';
 import { STAGES } from '../feature-guide/features';
+import { ResultsStageComponent } from '../results-stage/results-stage.component';
 import { SeedingStageComponent } from '../seeding-stage/seeding-stage.component';
 import { SetupStageComponent } from '../setup-stage/setup-stage.component';
 
@@ -15,8 +17,9 @@ import { SetupStageComponent } from '../setup-stage/setup-stage.component';
   selector: 'app-runner-page',
   imports: [
     SharedModule, RouterModule, SetupStageComponent, EntrantsStageComponent, SeedingStageComponent, BracketStageComponent,
+    ResultsStageComponent,
   ],
-  providers: [TournamentSession],
+  providers: [TournamentSession, EntrantLinker],
   templateUrl: './runner-page.component.html',
   styleUrls: ['../runner.scss', './runner-page.component.scss'],
 })

@@ -57,7 +57,7 @@
     @if (certainMatches().length; as count) {
       <p>
         {{ count }} {{ count === 1 ? 'entrant has' : 'entrants have' }} the same name as one player on this site.
-        <button mat-stroked-button type="button" (click)="linkCertain()">Link {{ count === 1 ? 'them' : 'all ' + count }}</button>
+        <button mat-stroked-button type="button" (click)="linker.linkPlayers(certainMatches())">Link {{ count === 1 ? 'them' : 'all ' + count }}</button>
       </p>
     }
     @for (entrant of entrants(); track entrant.id) {
@@ -75,23 +75,28 @@
         @if (entrant.playerId) {
           <span class="tag">Player linked</span>
         } @else if (found.length === 1) {
-          <button mat-button type="button" (click)="linkPlayer(entrant, found[0])">Link to {{ found[0].username }}</button>
+          <button mat-button type="button" (click)="linker.linkPlayers([{ entrant: entrant, player: found[0] }])">Link to {{ found[0].username }}</button>
         } @else if (found.length) {
-          <button mat-button type="button" (click)="openLink(entrant, 'player')">{{ found.length }} players match. Choose…</button>
+          <button mat-button type="button" (click)="linker.choose(entrant, 'player')">{{ found.length }} players match. Choose…</button>
         } @else {
           <span class="tag">No player linked</span>
         }
+        @if (entrant.disqualified) { <span class="tag">Disqualified</span> }
         @if (entrant.smxAccountId) { <span class="tag">SMX linked</span> }
 
         <button mat-icon-button type="button" [attr.aria-label]="'More for ' + entrant.name" [matMenuTriggerFor]="menu">
           <mat-icon>more_vert</mat-icon>
         </button>
         <mat-menu #menu="matMenu">
-          <button mat-menu-item type="button" (click)="openLink(entrant, 'player')">{{ entrant.playerId ? 'Change player…' : 'Link to a player…' }}</button>
-          @if (entrant.playerId) { <button mat-menu-item type="button" (click)="unlink(entrant, 'playerId')">Unlink player</button> }
-          <button mat-menu-item type="button" (click)="openLink(entrant, 'smx')">{{ entrant.smxAccountId ? 'Change SMX account…' : 'Link to an SMX account…' }}</button>
-          @if (entrant.smxAccountId) { <button mat-menu-item type="button" (click)="unlink(entrant, 'smxAccountId')">Unlink SMX account</button> }
-          @if (!session.isStarted()) { <button mat-menu-item type="button" (click)="remove(entrant)">Remove</button> }
+          <button mat-menu-item type="button" (click)="linker.choose(entrant, 'player')">{{ entrant.playerId ? 'Change player…' : 'Link to a player…' }}</button>
+          @if (entrant.playerId) { <button mat-menu-item type="button" (click)="linker.unlink(entrant, 'playerId')">Unlink player</button> }
+          <button mat-menu-item type="button" (click)="linker.choose(entrant, 'smx')">{{ entrant.smxAccountId ? 'Change SMX account…' : 'Link to an SMX account…' }}</button>
+          @if (entrant.smxAccountId) { <button mat-menu-item type="button" (click)="linker.unlink(entrant, 'smxAccountId')">Unlink SMX account</button> }
+          @if (!session.isStarted()) {
+            <button mat-menu-item type="button" (click)="remove(entrant)">Remove</button>
+          } @else {
+            <button mat-menu-item type="button" (click)="setDisqualified(entrant, !entrant.disqualified)">{{ entrant.disqualified ? 'Reinstate' : 'Disqualify' }}</button>
+          }
         </mat-menu>
       </div>
     } @empty {

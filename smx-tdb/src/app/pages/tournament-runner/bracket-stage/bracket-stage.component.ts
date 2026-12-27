@@ -1,12 +1,14 @@
 import { Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { BYE, Match, SlotSource, getPhase } from 'tourney-engine';
+import { BYE, Match, SlotSource, applyCommand, getPhase } from 'tourney-engine';
 import { ConfirmationDialogComponent } from '../../../shared/components/confirmation-dialog/confirmation-dialog.component';
 import { SharedModule } from '../../../shared/shared.module';
-import { roundLabel } from '../data/rounds';
 import { TournamentSession } from '../data/tournament-session';
+import { MatchScreenComponent } from '../match-screen/match-screen.component';
+import { TieDialogComponent, TieDialogData } from './tie-dialog.component';
 
 interface Round {
   key: string;
@@ -17,13 +19,20 @@ interface Round {
 
 @Component({
   selector: 'app-bracket-stage',
-  imports: [SharedModule, RouterModule],
+  imports: [SharedModule, RouterModule, MatchScreenComponent],
   templateUrl: './bracket-stage.component.html',
   styleUrls: ['../runner.scss', './bracket-stage.component.scss'],
 })
 export class BracketStageComponent {
   readonly session = inject(TournamentSession);
   private readonly dialog = inject(MatDialog);
+  private readonly query = toSignal(inject(ActivatedRoute).queryParamMap);
+
+  /** The match that is open, from `match=phase/key` in the address. */
+  readonly openMatch = computed(() => {
+    const [phaseId, matchKey] = this.query()?.get('match')?.split('/') ?? [];
+    return phaseId && matchKey ? { phaseId, matchKey } : null;
+  });
 
   readonly entrantCount = computed(() => this.session.state()?.seeds.length ?? 0);
   readonly absentCount = computed(
@@ -40,8 +49,38 @@ export class BracketStageComponent {
     });
   });
 
-  start(phaseId: string): void {
-    void this.session.runOrTell({ type: 'startPhase', phaseId });
+  async start(phaseId: string): Promise<void> {
+    const state = this.session.state();
+    if (!state) return;
+    const command = { type: 'startPhase' as const, phaseId };
+    const result = applyCommand(state, command);
+    if (result.ok || result.error.code !== 'TIE_AT_CUTOFF') {
+      await this.session.runOrTell(command);
+      return;
+    }
+    const { tiedEntrantIds = [], spots = 0 } = result.error.details;
+    const tiebreakWinnerIds = await firstValueFrom(
+      this.dialog
+        .open<TieDialogComponent, TieDialogData, string[]>(TieDialogComponent, {
+          data: { tied: tiedEntrantIds.map((id) => state.entrants[id]), spots },
+        })
+        .afterClosed()
+    );
+    if (tiebreakWinnerIds) await this.session.runOrTell({ ...command, tiebreakWinnerIds });
+  }
+
+  /** A match between two players, as opposed to a bye or one still waiting for a player. */
+  isPlayable(match: Match): boolean {
+    return match.players.every((id) => id && id !== BYE);
+  }
+
+  statusLabel(match: Match): string {
+    switch (match.status) {
+      case 'inProgress': return 'Playing';
+      case 'awaitingConfirmation': return 'Confirm result';
+      case 'complete': return match.outcome?.kind === 'played' ? '' : 'Forfeit';
+      default: return '';
+    }
   }
 
   async undo(phaseId: string, name: string): Promise<void> {
@@ -73,14 +112,11 @@ export class BracketStageComponent {
   }
 
   private roundsOf(phase: NonNullable<ReturnType<typeof getPhase>>): Round[] {
-    const last: Record<string, number> = {};
-    for (const m of phase.matches) last[m.bracket] = Math.max(last[m.bracket] ?? 0, m.round);
     const rounds = new Map<string, Round>();
     for (const match of phase.matches) {
       const key = `${match.bracket}-${match.round}`;
       if (!rounds.has(key)) {
-        const label = roundLabel(phase.format, match.bracket, match.round, last[match.bracket]);
-        rounds.set(key, { key, label, bestOf: match.rules.bestOf, matches: [] });
+        rounds.set(key, { key, label: match.label, bestOf: match.rules.bestOf, matches: [] });
       }
       rounds.get(key)!.matches.push(match);
     }

@@ -9,6 +9,16 @@
           <app-event-list></app-event-list>
         </app-form-wrapper>
       </mat-tab>
+      <mat-tab label="Tournament Approvals">
+        <ng-template matTabContent>
+          <app-form-wrapper>
+            <div form-title>
+              <h2>Tournaments waiting for approval</h2>
+            </div>
+            <app-tournament-approvals></app-tournament-approvals>
+          </app-form-wrapper>
+        </ng-template>
+      </mat-tab>
       <mat-tab label="Add/Edit Users for Existing Event">
         <app-form-wrapper>
           <div form-title>

@@ -10,6 +10,7 @@ import { Route } from './models/general';
 import { Title } from '@angular/platform-browser';
 import { AuthService } from './services/auth.service';
 import { LoadingService } from './services/loading.service';
+import { TournamentApprovalsService } from './services/tournament-approvals.service';
 import { filter, map } from 'rxjs';
 import { ReactiveFormsModule } from '@angular/forms';
 
@@ -54,7 +55,8 @@ export class AppComponent {
     private titleService: Title,
     private activatedRoute: ActivatedRoute,
     private authService: AuthService,
-    private loadingService: LoadingService
+    private loadingService: LoadingService,
+    public approvals: TournamentApprovalsService
   ) {
       // subscribe to loading status
       this.loadingService.getIsLoadingListener().subscribe(res => {
@@ -63,6 +65,7 @@ export class AppComponent {
       // subscribe to auth changes
       this.authService.getAuthStatusListener().subscribe(res => {
         this.isAuthenticated = res;
+        this.approvals.refresh();
         if (this.isAuthenticated) {
           // When authenticated: add what the user's roles allow, but exclude Login
           this.accessibleRoutes = [

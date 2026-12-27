@@ -1,11 +1,10 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { Cabinet, DEFAULT_RULES, Format, PhaseConfig, Rules, applyCommand, createTournament, getPhaseConfigs } from 'tourney-engine';
+import { Cabinet, DEFAULT_RULES, Format, PhaseConfig, Rules, applyCommand, createTournament, getPhaseConfigs, roundChoices } from 'tourney-engine';
 import { MessageService } from '../../../services/message.service';
 import { SharedModule } from '../../../shared/shared.module';
 import { newId } from '../data/ids';
-import { roundChoices } from '../data/rounds';
 import { TournamentSession } from '../data/tournament-session';
 import { TournamentStore, TournamentSummary } from '../data/tournament-store';
 import { RulesFormComponent } from './rules-form.component';

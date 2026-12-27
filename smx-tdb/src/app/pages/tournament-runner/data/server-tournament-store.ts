@@ -15,7 +15,8 @@ export async function request<T>(source: Observable<T>): Promise<T> {
   } catch (error) {
     if (!(error instanceof HttpErrorResponse)) throw error;
     const message = error.status === 0 ? 'The server could not be reached.' : error.error?.message;
-    const text = message || `The server answered with an error (${error.status}).`;
+    const problems: string[] = error.error?.problems ?? [];
+    const text = [message, ...problems].filter(Boolean).join(' ') || `The server answered with an error (${error.status}).`;
     // 409: someone else saved first. 422: the server's copy doesn't allow this change.
     throw error.status === 409 || error.status === 422 ? new OutOfDateError(text) : new Error(text);
   }

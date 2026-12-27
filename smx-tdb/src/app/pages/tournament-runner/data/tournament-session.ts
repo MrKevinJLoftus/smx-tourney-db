@@ -1,11 +1,11 @@
 import { Injectable, OnDestroy, computed, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
-import { Command, Resets, TournamentState, applyCommand } from 'tourney-engine';
+import { Command, Resets, TournamentState, applyCommand, getPhase } from 'tourney-engine';
 import { MessageService } from '../../../services/message.service';
 import { ConfirmationDialogComponent } from '../../../shared/components/confirmation-dialog/confirmation-dialog.component';
 import { newId } from './ids';
-import { OutOfDateError, SentCommand, TournamentStore } from './tournament-store';
+import { OutOfDateError, SentCommand, TournamentStore, TournamentSummary } from './tournament-store';
 
 const RETRY_MS = 10_000;
 
@@ -16,15 +16,18 @@ const RETRY_MS = 10_000;
 @Injectable()
 export class TournamentSession implements OnDestroy {
   readonly state = signal<TournamentState | null>(null);
+  readonly info = signal<TournamentSummary | null>(null);
+  /** Results that were submitted or published can't be changed. */
+  readonly isLocked = computed(() => ['submitted', 'published'].includes(this.info()?.status ?? ''));
   readonly loadError = signal('');
   readonly saveError = signal('');
   readonly unsaved = signal<SentCommand[]>([]);
   /** Entrants, seeds and phases can't change while a bracket exists. */
   readonly isStarted = computed(() => !!this.state()?.phases.some((phase) => phase['bracket']));
 
-  private id = '';
-  private revision = 0;
-  private isSaving = false;
+  id = '';
+  revision = 0;
+  private saving: Promise<void> | null = null;
   private isClosed = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
 
@@ -48,12 +51,13 @@ export class TournamentSession implements OnDestroy {
 
   async reload(): Promise<void> {
     try {
-      const loaded = await this.store.load(this.id);
-      this.revision = loaded.revision;
+      const { state: loadedState, revision, ...info } = await this.store.load(this.id);
+      this.revision = revision;
+      this.info.set(info);
       this.unsaved.set([]);
       this.saveError.set('');
       this.loadError.set('');
-      this.state.set(loaded.state);
+      this.state.set(loadedState);
     } catch (error) {
       this.loadError.set((error as Error).message);
     }
@@ -66,6 +70,7 @@ export class TournamentSession implements OnDestroy {
   async run(...commands: Command[]): Promise<string> {
     let state = this.state();
     if (!state) return 'The tournament is not loaded.';
+    if (this.isLocked()) return 'The results were submitted, so nothing can be changed.';
     const start = state;
     const accepted: Command[] = [];
     for (let command of commands) {
@@ -96,9 +101,19 @@ export class TournamentSession implements OnDestroy {
     return !error;
   }
 
-  async flush(): Promise<void> {
-    if (this.isSaving) return;
-    this.isSaving = true;
+  /** Saves waiting changes, joining a save that is already running. */
+  flush(): Promise<void> {
+    this.saving ??= this.saveAll().finally(() => (this.saving = null));
+    return this.saving;
+  }
+
+  /** @returns whether everything is saved */
+  async saveNow(): Promise<boolean> {
+    await this.flush();
+    return !this.unsaved().length;
+  }
+
+  private async saveAll(): Promise<void> {
     clearTimeout(this.retryTimer);
     try {
       while (this.unsaved().length) {
@@ -115,16 +130,19 @@ export class TournamentSession implements OnDestroy {
         this.saveError.set((error as Error).message);
         if (!this.isClosed) this.retryTimer = setTimeout(() => void this.flush(), RETRY_MS);
       }
-    } finally {
-      this.isSaving = false;
     }
   }
 
   private async confirmResets({ matches, phaseIds }: Resets): Promise<boolean> {
-    const phaseName = (id: string) => this.state()?.phases.find((p) => p.id === id)?.name ?? id;
+    const state = this.state()!;
+    const matchName = (phaseId: string, matchKey: string) => {
+      const match = getPhase(state, phaseId)?.matches.find((m) => m.key === matchKey);
+      const names = match?.players.map((id) => state.entrants[id ?? '']?.name ?? '?').join(' vs ');
+      return `${match?.label} ${matchKey} (${names})`;
+    };
     const parts = [
-      ...matches.map((m) => `${phaseName(m.phaseId)} ${m.matchKey}`),
-      ...phaseIds.map((id) => `all of ${phaseName(id)}`),
+      ...matches.map((m) => matchName(m.phaseId, m.matchKey)),
+      ...phaseIds.map((id) => `all of ${state.phases.find((p) => p.id === id)?.name}`),
     ];
     const ref = this.dialog.open(ConfirmationDialogComponent, {
       data: {

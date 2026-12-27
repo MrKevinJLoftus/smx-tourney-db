@@ -19,6 +19,7 @@
         <div class="list-item-content">
           <mat-icon>{{ route.icon }}</mat-icon>
           <span class="routeText">{{ route.text }}</span>
+          <span *ngIf="route.url === '/admin-panel' && approvals.waiting()">&nbsp;({{ approvals.waiting() }} to approve)</span>
         </div>
         </a>
         <a

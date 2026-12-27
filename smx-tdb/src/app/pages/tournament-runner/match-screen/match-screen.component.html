@@ -1,0 +1,170 @@
+<a mat-button routerLink="." [queryParams]="{ stage: 'bracket' }"><mat-icon>arrow_back</mat-icon> Bracket</a>
+
+@let current = match();
+@let leaderId = current?.tally?.winnerId;
+@if (current) {
+  <mat-card>
+    <mat-card-content>
+      <h2>{{ current.label }} <span class="muted">{{ current.key }} · best of {{ current.rules.bestOf }}</span></h2>
+      <div class="score">
+        @for (player of players(); track player.id) {
+          <div class="player" [class.winner]="current.outcome?.winnerId === player.id">
+            <span class="name">{{ player.name }}</span>
+            <span class="muted">Seed {{ player.seed }}</span>
+            @if (current.tally; as tally) { <strong class="wins">{{ tally.wins[player.id] }}</strong> }
+          </div>
+        }
+      </div>
+
+      @if (current.outcome) {
+        <p>{{ resultText(current) }}</p>
+        @if (canReopen(current)) {
+          <button mat-stroked-button type="button" (click)="reopen()">Reopen to correct it</button>
+        }
+      } @else if (current.status === 'notNeeded') {
+        <p class="muted">This match is not needed.</p>
+      } @else if (players().length < 2) {
+        <p class="muted">Waiting for the players of this match.</p>
+      } @else if (leaderId) {
+        <p>{{ playerName(leaderId) }} has won. Check the scores, then confirm.</p>
+        @if (canEdit()) {
+          <button mat-flat-button type="button" (click)="confirmResult()">Confirm result</button>
+        }
+      } @else if (current.tally?.needsTiebreaker) {
+        <p>The match is level. Play a tiebreaker song.</p>
+        @if (canEdit()) {
+          <div class="row">
+            <button mat-flat-button type="button" [disabled]="isDrawing()" (click)="drawTiebreaker()">Draw a tiebreaker</button>
+            <app-chart-picker class="grow" label="Or choose the song" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="addTiebreaker($event)" />
+          </div>
+        }
+      }
+    </mat-card-content>
+  </mat-card>
+
+  @if (current.draft || (canEdit() && !hasScores())) {
+    <mat-card>
+      <mat-card-content>
+        <div class="row">
+          <h2>{{ isPickingByHand() ? 'Choose songs' : 'Song draw' }}</h2>
+          @if (current.draft?.redraws; as redraws) { <span class="tag">Drawn {{ redraws + 1 }} times</span> }
+        </div>
+
+        @if (canEdit() && !hasScores()) {
+          @if (isPickingByHand()) {
+            @if (regularSongs().length < current.rules.bestOf || current.draft) {
+              <app-chart-picker label="Add a song" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="addSong($event)" />
+            } @else {
+              <p class="muted">All {{ current.rules.bestOf }} songs are chosen.</p>
+            }
+            @if (current.rules.songPicking === 'draw') {
+              <button mat-button type="button" (click)="isByHand.set(false)">Back to the draw</button>
+            }
+          } @else {
+            <div class="row">
+              <button mat-flat-button type="button" [disabled]="isDrawing()" (click)="draw()">
+                {{ current.draft ? 'Draw again' : 'Draw ' + current.rules.drawCount + ' songs' }}
+              </button>
+              @if (current.draft?.actionCount) { <button mat-button type="button" (click)="undo()">Undo last choice</button> }
+              <button mat-button type="button" (click)="isByHand.set(true)">Choose songs by hand</button>
+            </div>
+          }
+        }
+
+        @if (current.draft; as draft) {
+          @if (!isPickingByHand()) {
+            @let next = canEdit() ? draft.next : null;
+            @if (next) {
+              <div class="row step">
+                <strong>{{ actionLabel(next.action) }} by</strong>
+                <mat-button-toggle-group [value]="actorId()" (change)="actorId.set($event.value)" aria-label="Player">
+                  @for (player of players(); track player.id) {
+                    <mat-button-toggle [value]="player.id" [disabled]="!next.left[player.id]">
+                      {{ player.name }} ({{ next.left[player.id] }} left)
+                    </mat-button-toggle>
+                  }
+                </mat-button-toggle-group>
+                <button mat-button type="button" (click)="pass(next.action)">Pass</button>
+              </div>
+              @if (next.action === 'pocketPick') {
+                <app-chart-picker [label]="'Song for ' + playerName(actorId())" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="pocketPick($event)" />
+              }
+            }
+            @for (song of draft.charts; track song.id) {
+              <div class="list-row" [class.vetoed]="song.vetoedBy">
+                <span class="grow name">
+                  <span class="title">{{ song.chart.title }}</span> <span class="muted">{{ song.chart.mode }} {{ song.chart.level }}</span>
+                </span>
+                @if (song.protectedBy) {
+                  <span class="tag">Protected by {{ playerName(song.protectedBy) }}</span>
+                } @else if (song.vetoedBy) {
+                  <span class="tag">Vetoed by {{ playerName(song.vetoedBy) }}</span>
+                } @else if (next && next.action !== 'pocketPick') {
+                  <button mat-stroked-button type="button" [attr.aria-label]="actionLabel(next.action) + ' ' + song.chart.title" (click)="act(next.action, song.id)">
+                    {{ actionLabel(next.action) }}
+                  </button>
+                }
+              </div>
+            }
+            @for (song of draft.pocketPicks; track song.id) {
+              <div class="list-row">
+                <span class="grow name">{{ song.chart.title }} <span class="muted">{{ song.chart.mode }} {{ song.chart.level }}</span></span>
+                <span class="tag">Picked by {{ playerName(song.entrantId) }}</span>
+              </div>
+            }
+          }
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (current.songs.length) {
+    <mat-card>
+      <mat-card-content>
+        <h2>Scores</h2>
+        @for (song of current.songs; track song.id; let i = $index) {
+          @let notNeeded = !hasScore(song) && !!current.tally?.winnerId;
+          <div class="list-row" [class.muted]="notNeeded">
+            <span class="song name">
+              {{ i + 1 }}. {{ song.chart.title }} <span class="muted">{{ song.chart.mode }} {{ song.chart.level }}</span>
+              @if (song.tiebreaker) { <span class="tag">Tiebreaker</span> }
+              @if (notNeeded) { <span class="tag">Not needed</span> }
+            </span>
+            <div class="scores">
+            @for (player of players(); track player.id) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="narrow" [class.won]="isSongWinner(song, player.id)">
+                <mat-label>{{ player.name }}</mat-label>
+                <input
+                  matInput type="number" inputmode="numeric" min="0" max="100000" #score
+                  [attr.aria-label]="player.name + ' on ' + song.chart.title"
+                  [value]="song.scores[player.id] ?? ''" [disabled]="!canEdit() || notNeeded"
+                  (change)="setScore(song, player.id, score)"
+                />
+              </mat-form-field>
+            }
+            </div>
+            @if (canEdit() && isPickingByHand() && !song.tiebreaker && !hasScore(song)) {
+              <button mat-icon-button type="button" [attr.aria-label]="'Remove ' + song.chart.title" (click)="removeSong(song)">
+                <mat-icon>delete</mat-icon>
+              </button>
+            }
+          </div>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (canEdit()) {
+    <button mat-button type="button" [matMenuTriggerFor]="forfeits">Forfeit or disqualify…</button>
+    <mat-menu #forfeits="matMenu">
+      @for (player of players(); track player.id) {
+        <button mat-menu-item type="button" (click)="forfeit(player.id)">{{ player.name }} forfeits this match</button>
+      }
+      @for (player of players(); track player.id) {
+        <button mat-menu-item type="button" (click)="disqualify(player.id)">Disqualify {{ player.name }} from the tournament</button>
+      }
+    </mat-menu>
+  }
+} @else {
+  <p>This match does not exist.</p>
+}

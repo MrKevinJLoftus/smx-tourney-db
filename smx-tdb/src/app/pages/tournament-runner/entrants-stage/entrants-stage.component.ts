@@ -10,9 +10,9 @@ import { PlayerService } from '../../../services/player.service';
 import { ConfirmationDialogComponent } from '../../../shared/components/confirmation-dialog/confirmation-dialog.component';
 import { SharedModule } from '../../../shared/shared.module';
 import { EntrantLookupService, PlayerMatch } from '../data/entrant-lookup.service';
+import { EntrantLinker } from '../data/entrant-linker';
 import { newId } from '../data/ids';
 import { TournamentSession } from '../data/tournament-session';
-import { LinkDialogComponent, LinkDialogData } from './link-dialog.component';
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 
@@ -24,6 +24,7 @@ const nameKey = (name: string) => name.trim().toLowerCase();
 })
 export class EntrantsStageComponent {
   readonly session = inject(TournamentSession);
+  readonly linker = inject(EntrantLinker);
   private readonly lookup = inject(EntrantLookupService);
   private readonly playerService = inject(PlayerService);
   private readonly messageService = inject(MessageService);
@@ -164,6 +165,10 @@ export class EntrantsStageComponent {
     else void this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, name });
   }
 
+  setDisqualified(entrant: Entrant, isDisqualified: boolean): void {
+    void this.session.runOrTell({ type: isDisqualified ? 'disqualifyEntrant' : 'reinstateEntrant', entrantId: entrant.id });
+  }
+
   remove(entrant: Entrant): void {
     void this.session.runOrTell({ type: 'removeEntrant', entrantId: entrant.id });
   }
@@ -193,52 +198,6 @@ export class EntrantsStageComponent {
     if (entrant.playerId) return [];
     const taken = new Set(this.entrants().map((e) => e.playerId));
     return (this.matches().get(nameKey(entrant.name)) ?? []).filter((p) => !taken.has(p.id));
-  }
-
-  async linkPlayer(entrant: Entrant, player: PlayerMatch): Promise<void> {
-    if (await this.session.runOrTell(this.linkCommand(entrant, player))) await this.saveAccounts([entrant.id]);
-  }
-
-  async linkCertain(): Promise<void> {
-    const pairs = this.certainMatches();
-    const done = await this.session.runOrTell(...pairs.map((p) => this.linkCommand(p.entrant, p.player)));
-    if (done) await this.saveAccounts(pairs.map((p) => p.entrant.id));
-  }
-
-  async openLink(entrant: Entrant, kind: LinkDialogData['kind']): Promise<void> {
-    const choice = await firstValueFrom(
-      this.dialog
-        .open<LinkDialogComponent, LinkDialogData, PlayerMatch>(LinkDialogComponent, { data: { entrant, kind }, width: '480px' })
-        .afterClosed()
-    );
-    if (!choice) return;
-    if (kind === 'player') {
-      await this.linkPlayer(entrant, choice);
-    } else if (await this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, smxAccountId: choice.id })) {
-      await this.saveAccounts([entrant.id]);
-    }
-  }
-
-  unlink(entrant: Entrant, key: 'playerId' | 'smxAccountId'): void {
-    void this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, [key]: null });
-  }
-
-  private linkCommand(entrant: Entrant, player: PlayerMatch): Command {
-    const account = entrant.smxAccountId ?? player.smxAccountId;
-    return { type: 'updateEntrant', entrantId: entrant.id, playerId: player.id, smxAccountId: account };
-  }
-
-  /** Remembers SMX accounts on the players' own records. The server ignores ones it already has. */
-  private async saveAccounts(entrantIds: string[]): Promise<void> {
-    for (const id of entrantIds) {
-      const entrant = this.session.state()?.entrants[id];
-      if (!entrant?.playerId || !entrant.smxAccountId) continue;
-      try {
-        await this.lookup.saveSmxAccount(entrant.playerId, entrant.smxAccountId);
-      } catch (error) {
-        this.messageService.show(`Linked for this tournament only. ${(error as Error).message}`);
-      }
-    }
   }
 
   private async findMatches(names: string[]): Promise<void> {
