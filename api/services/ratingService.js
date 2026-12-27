@@ -473,9 +473,14 @@ module.exports = {
  * @param {string} context
  * @returns {Promise<{ playersRated: number, matchesProcessed: number } | null>}
  */
+let lastRebuild = Promise.resolve();
+
 module.exports.rebuildRatingsAfterMatchImport = async function rebuildRatingsAfterMatchImport(context) {
   try {
-    const summary = await rebuildRatings();
+    // One at a time: rebuilds that overlap can block each other in the database.
+    const rebuild = lastRebuild.then(rebuildRatings);
+    lastRebuild = rebuild.catch(() => undefined);
+    const summary = await rebuild;
     console.log(`[${context}] Player ratings rebuilt:`, summary);
     return summary;
   } catch (error) {

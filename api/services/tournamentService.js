@@ -184,6 +184,13 @@ async function requireNoProblems(state, connection) {
   if (problems.length) throw new HttpError(422, 'These results cannot be published yet.', { code: 'NOT_PUBLISHABLE', problems });
 }
 
+/** Refuses to act on a version other than the one the person looked at. */
+function requireRevision(row, revision) {
+  if (row.revision !== revision) {
+    throw new HttpError(409, 'These results changed since you opened them. Check them again.', { code: 'STALE_REVISION' });
+  }
+}
+
 /**
  * Sends the results to the admins and locks the tournament. `revision` is the version the organizer
  * looked at, so that nothing they have not seen is submitted.
@@ -192,9 +199,7 @@ async function submitTournament(id, revision, user) {
   await dbconn.withTransaction(async (connection) => {
     const row = await lockTournament(id, user, connection);
     requireStatus(row, 'running', 'Only a running tournament can be submitted.');
-    if (row.revision !== revision) {
-      throw new HttpError(409, 'This tournament was changed somewhere else.', { code: 'STALE_REVISION' });
-    }
+    requireRevision(row, revision);
     await requireNoProblems(JSON.parse(row.state), connection);
     await dbconn.executeMysqlQuery(queries.SUBMIT_TOURNAMENT, [id], connection);
   });
@@ -208,33 +213,36 @@ async function withdrawTournament(id, user) {
   });
 }
 
-/** Returns submitted results to the organizer with a reason. */
-async function sendBackTournament(id, note, user) {
+/** Returns submitted results to the organizer with a reason. `revision` is the version reviewed. */
+async function sendBackTournament(id, revision, note, user) {
   requireAdmin(user);
   const text = typeof note === 'string' ? note.trim() : '';
   if (!text || text.length > MAX_NOTE) throw new HttpError(400, `Write a note of at most ${MAX_NOTE} characters.`);
   await dbconn.withTransaction(async (connection) => {
     const row = await lockTournament(id, user, connection);
     requireStatus(row, 'submitted', 'This tournament is not waiting for approval.');
+    requireRevision(row, revision);
     await dbconn.executeMysqlQuery(queries.UNLOCK_TOURNAMENT, [text, id], connection);
   });
 }
 
 /**
- * Publishes submitted results as an event, in one transaction, then rebuilds ratings. Approving
- * again returns the same event.
+ * Publishes submitted results as an event, in one transaction, then rebuilds ratings. `revision` is
+ * the version the admin reviewed. Approving again returns the same event and rebuilds ratings again,
+ * in case the first attempt was cut off before that.
  * @returns {Promise<{ eventId: number|null, ratingsRebuilt: boolean }>}
  */
-async function approveTournament(id, user) {
+async function approveTournament(id, revision, user) {
   requireAdmin(user);
-  const result = await dbconn.withTransaction(async (connection) => {
+  const eventId = await dbconn.withTransaction(async (connection) => {
     const row = await lockTournament(id, user, connection);
-    if (row.status === 'published') return { eventId: row.event_id, isNew: false };
+    if (row.status === 'published') return row.event_id;
     requireStatus(row, 'submitted', 'This tournament is not waiting for approval.');
+    requireRevision(row, revision);
 
     let state = JSON.parse(row.state);
     await requireNoProblems(state, connection);
-    const { eventId, createdPlayers } = await publish(id, state, row.owner_id, connection);
+    const { eventId: newEventId, createdPlayers } = await publish(id, state, row.owner_id, connection);
 
     // Link the new players, so that reopening and publishing again does not create them twice.
     const links = [...createdPlayers].map(([entrantId, playerId]) => ({
@@ -247,11 +255,11 @@ async function approveTournament(id, user) {
       state = linked.state;
     }
     if (links.length) await saveCommands(row, state, 'submitted', links, SERVER_DEVICE, user, connection);
-    await dbconn.executeMysqlQuery(queries.PUBLISH_TOURNAMENT, [eventId, id], connection);
-    return { eventId, isNew: true };
+    await dbconn.executeMysqlQuery(queries.PUBLISH_TOURNAMENT, [newEventId, id], connection);
+    return newEventId;
   });
-  const ratings = result.isNew ? await rebuildRatingsAfterMatchImport('tournamentApproval') : true;
-  return { eventId: result.eventId, ratingsRebuilt: !!ratings };
+  const ratings = await rebuildRatingsAfterMatchImport('tournamentApproval');
+  return { eventId, ratingsRebuilt: !!ratings };
 }
 
 /** Removes the published event and lets the organizer edit the tournament again. */

@@ -219,7 +219,7 @@ test('tournament API', { skip }, async (t) => {
     assert.equal((await post(owner, id, 'submit', { revision })).status, 409);
     assert.equal((await post(other, id, 'submit', { revision: next })).status, 404);
     assert.equal((await post(owner, id, 'approve')).status, 403);
-    assert.equal((await post(admin, id, 'approve')).status, 409);
+    assert.equal((await post(admin, id, 'approve', { revision: next })).status, 409);
     assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
 
     // Locked for everyone, and no organizer route publishes.
@@ -233,8 +233,14 @@ test('tournament API', { skip }, async (t) => {
 
     assert.equal((await post(owner, id, 'withdraw')).status, 204);
     assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
-    assert.equal((await post(admin, id, 'send-back', { note: ' ' })).status, 400);
-    assert.equal((await post(admin, id, 'send-back', { note: 'Check b' })).status, 204);
+    assert.equal((await post(admin, id, 'send-back', { revision: next, note: ' ' })).status, 400);
+    // An admin acts on what they reviewed, not on a version submitted since.
+    for (const action of ['approve', 'send-back']) {
+      const stale = await post(admin, id, action, { revision: next - 1, note: 'x' });
+      assert.deepEqual([stale.status, stale.body.code], [409, 'STALE_REVISION'], action);
+    }
+    assert.equal((await load(id)).status, 'submitted');
+    assert.equal((await post(admin, id, 'send-back', { revision: next, note: 'Check b' })).status, 204);
     const back = await load(id);
     assert.deepEqual([back.status, back.reviewNote, back.eventId], ['running', 'Check b', null]);
     assert.equal(await count('SELECT COUNT(*) AS n FROM event WHERE external_source = "tournament-runner" AND external_id = ?', [String(id)]), 0);
@@ -245,10 +251,10 @@ test('tournament API', { skip }, async (t) => {
     const next = (await send(admin, id, revision, [isNewPlayer('d'), wrap({ type: 'updateEntrant', entrantId: 'd', smxAccountId: 7e6 + id })])).body.revision;
     await post(admin, id, 'submit', { revision: next });
     // The organizer here is an admin, so they approve their own.
-    const approvals = await Promise.all([post(admin, id, 'approve'), post(admin, id, 'approve')]);
+    const approvals = await Promise.all([1, 2].map(() => post(admin, id, 'approve', { revision: next })));
     assert.deepEqual(approvals.map((a) => a.status), [200, 200]);
-    const { eventId, ratingsRebuilt } = approvals[0].body;
-    assert.equal(ratingsRebuilt, true);
+    const { eventId } = approvals[0].body;
+    assert.deepEqual(approvals.map((a) => a.body.ratingsRebuilt), [true, true]);
     assert.equal(approvals[1].body.eventId, eventId);
 
     const [event] = await sql('SELECT *, DATE_FORMAT(date, "%Y-%m-%d") AS day FROM event WHERE id = ?', [eventId]);
@@ -272,6 +278,11 @@ test('tournament API', { skip }, async (t) => {
     const rated = (e) => count('SELECT COUNT(*) AS n FROM player_rating WHERE player_id = ? AND matches_counted > 0', [idOf(e)]);
     assert.deepEqual([await rated('a'), await rated('b'), await rated('c')], [1, 1, 0]);
 
+    // Approving again repairs ratings that were never rebuilt.
+    await sql('DELETE FROM player_rating');
+    assert.equal((await post(admin, id, 'approve', { revision: next })).body.eventId, eventId);
+    assert.deepEqual([await rated('a'), await rated('b')], [1, 1]);
+
     // Reopening removes the event; publishing again reuses the players it created.
     assert.equal((await call(admin, 'DELETE', `/tournament/${id}`)).status, 409);
     assert.equal((await post(admin, id, 'reopen')).status, 200);
@@ -281,7 +292,7 @@ test('tournament API', { skip }, async (t) => {
     const reopened = await load(id);
     assert.equal(reopened.status, 'running');
     assert.equal((await post(admin, id, 'submit', { revision: reopened.revision })).status, 204);
-    assert.equal((await post(admin, id, 'approve')).status, 200);
+    assert.equal((await post(admin, id, 'approve', { revision: reopened.revision })).status, 200);
     assert.equal(await count('SELECT COUNT(*) AS n FROM player'), players);
   });
 
@@ -291,11 +302,27 @@ test('tournament API', { skip }, async (t) => {
     await post(owner, id, 'submit', { revision: next });
     await sql('DELETE FROM player WHERE id = ?', [playerId]);
     const players = await count('SELECT COUNT(*) AS n FROM player');
-    const refused = await post(admin, id, 'approve');
+    const refused = await post(admin, id, 'approve', { revision: next });
     assert.equal(refused.status, 422);
     assert.match(refused.body.problems[0], /no longer exists/);
     assert.equal(await count('SELECT COUNT(*) AS n FROM player'), players);
     assert.equal((await load(id)).status, 'submitted');
+  });
+
+  await t.test('results without a date, or with a new player whose name is taken, cannot be submitted', async () => {
+    const { id, revision, isNewPlayer } = await finished(owner);
+    const change = async (base, ...commands) => (await send(owner, id, base, commands)).body.revision;
+    const details = { name: `Cup ${tag}`, date: '2027-03-04' };
+    let next = await change(revision, isNewPlayer('d'),
+      wrap({ type: 'setDetails', details: { ...details, date: null } }), wrap({ type: 'updateEntrant', entrantId: 'd', name: `linked${tag}` }));
+    const refused = await post(owner, id, 'submit', { revision: next });
+    assert.equal(refused.status, 422);
+    assert.deepEqual(refused.body.problems, [
+      'Set the tournament date in Setup.',
+      `The site already has a player named Linked${tag}. Link them, or change the entrant's name if this is someone else.`,
+    ]);
+    next = await change(next, wrap({ type: 'setDetails', details }), wrap({ type: 'updateEntrant', entrantId: 'd', name: `Other${tag}` }));
+    assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
   });
 
   await t.test('the chart list is public and complete', async () => {

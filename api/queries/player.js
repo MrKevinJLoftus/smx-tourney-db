@@ -40,6 +40,7 @@ module.exports = {
   GET_PLAYER_BASIC_BY_ID: `SELECT * FROM player WHERE id = ?`,
   GET_PLAYER_NAMES: `SELECT id, username, smx_account_id FROM player`,
   GET_PLAYER_IDS: `SELECT id FROM player WHERE id IN (?)`,
+  GET_PLAYER_NAMES_IN: `SELECT DISTINCT username FROM player WHERE username IN (?)`,
   GET_PLAYERS_BY_SMX_ACCOUNTS: `SELECT id, username, smx_account_id FROM player WHERE smx_account_id IN (?)`,
   SEARCH_PLAYERS: `SELECT * FROM player WHERE username LIKE ? ORDER BY username ASC LIMIT 50`,
   CREATE_PLAYER: `INSERT INTO player (username, pronouns, created_by) VALUES (?, ?, ?)`,

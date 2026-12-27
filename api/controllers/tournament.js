@@ -37,12 +37,12 @@ exports.withdrawTournament = async (req, res) => {
 };
 
 exports.sendBackTournament = async (req, res) => {
-  await tournamentService.sendBackTournament(Number(req.params.id), req.body?.note, req.userData);
+  await tournamentService.sendBackTournament(Number(req.params.id), req.body?.revision, req.body?.note, req.userData);
   res.status(204).end();
 };
 
 exports.approveTournament = async (req, res) => {
-  res.status(200).json(await tournamentService.approveTournament(Number(req.params.id), req.userData));
+  res.status(200).json(await tournamentService.approveTournament(Number(req.params.id), req.body?.revision, req.userData));
 };
 
 exports.reopenTournament = async (req, res) => {

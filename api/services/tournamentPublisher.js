@@ -40,6 +40,8 @@ async function findProblems(state, connection) {
   if (!standings) return ['Every phase has to be finished first.'];
 
   const problems = [];
+  // Ratings go through events by date, so one without a date would always count as the newest.
+  if (!state.details.date) problems.push('Set the tournament date in Setup.');
   const players = standings.map((s) => state.entrants[s.entrantId]);
   const linkedIds = await existingIds(playerQueries.GET_PLAYER_IDS, players.map((e) => e.playerId).filter(Boolean), connection);
   for (const entrant of players) {
@@ -49,6 +51,14 @@ async function findProblems(state, connection) {
       problems.push(`${entrant.name} is not linked to a player.`);
     } else if (entrant.name.length > MAX_PLAYER_NAME) {
       problems.push(`${entrant.name} is too long for a new player. The limit is ${MAX_PLAYER_NAME} characters.`);
+    }
+  }
+
+  const newNames = players.filter((e) => !e.playerId && e.isNewPlayer).map((e) => e.name);
+  if (newNames.length) {
+    const taken = await dbconn.executeMysqlQuery(playerQueries.GET_PLAYER_NAMES_IN, [newNames], connection);
+    for (const { username } of taken) {
+      problems.push(`The site already has a player named ${username}. Link them, or change the entrant's name if this is someone else.`);
     }
   }
 

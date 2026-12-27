@@ -185,7 +185,8 @@ Admins can replace a difficulty's automatic thirds with three custom level range
 Results reach the public site only through an admin:
 
 - `POST /api/tournament/:id/submit` locks the tournament. If something is missing it answers 422 with a list of `problems`. `withdraw` unlocks it again.
-- `approve` (admin) creates the event, players, matches and scores in one transaction, then rebuilds ratings. Approving twice creates one event. Forfeited matches are not published.
+- `submit`, `approve` and `send-back` take the `revision` that was reviewed and answer 409 if the tournament changed since.
+- `approve` (admin) creates the event, players, matches and scores in one transaction, then rebuilds ratings. Approving twice creates one event and rebuilds ratings again. Forfeited matches are not published.
 - `send-back` (admin) returns it with a `note`. `reopen` (admin) removes the published event so the results can be corrected and submitted again.
 
 ## Scripts
