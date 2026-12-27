@@ -607,6 +607,23 @@ test('a draw goes through protects, vetoes and pocket picks, then sets the songs
   rejects(state, draw(), 'SONG_HAS_SCORES');
 });
 
+test('protecting a song stops a veto but does not promise it is played', () => {
+  let state = ok(begin(2, drawRules()), draw());
+  for (const step of [['protect', 'p1', 1], ['protect', 'p2', 2], ['veto', 'p1', 3], ['veto', 'p2', 4], ['pocketPick', 'p1', 8], ['pocketPick', 'p2', 9]]) {
+    state = ok(state, act(...step));
+  }
+  assert.deepEqual(songIds(state), ['s8', 's9', 's1']);
+  assert.equal(matchOf(state, 'W1-1').draft.charts[1].protectedBy, 'p2');
+});
+
+test('song names can be as long as in the catalog', () => {
+  const state = begin(2, [config({ rules: { songPicking: 'free' } })]);
+  const pick = (title, artist) => ({ type: 'setSongs', ...at('W1-1'), songs: [song(1, { title, artist })] });
+  ok(state, pick('t'.repeat(250), 'a'.repeat(250)));
+  rejects(state, pick('t'.repeat(251), 'a'), 'INVALID_COMMAND');
+  rejects(state, pick('', 'a'), 'INVALID_COMMAND');
+});
+
 test('actions follow the configured order, and a redraw starts over and is counted', () => {
   let state = ok(begin(2, drawRules({ protects: 0, actionOrder: ['pocketPick', 'veto', 'protect'] })), draw());
   assert.equal(matchOf(state, 'W1-1').draft.next.action, 'pocketPick');

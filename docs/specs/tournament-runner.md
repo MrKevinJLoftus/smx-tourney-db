@@ -124,7 +124,7 @@ Ties that these rules leave unresolved are flagged for a tiebreaker song. The so
 One screen, usable on a phone or tablet:
 
 1. **Players:** who is playing, seeds, cabinet, and pad side.
-2. **Songs:** draw charts, then step through protects, vetoes and pocket picks in the configured order, or choose charts freely within the round's limits. Redrawing is allowed and recorded.
+2. **Songs:** draw charts, then step through protects, vetoes and pocket picks in the configured order, or choose charts freely within the round's limits. Redrawing is allowed and recorded. Protecting a song only stops it from being vetoed: pocket picks are played first, then protected songs, then the rest in draw order, up to the length of the match.
 3. **Scores:** one row per song, one cell per player. Suggested scores appear in place and need a tap to confirm.
 4. **Result:** running tally; the match ends as soon as it is decided. Confirming the result advances the bracket.
 

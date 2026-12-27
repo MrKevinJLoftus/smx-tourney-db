@@ -6,6 +6,8 @@ const { BYE, getOwn, resolveMatches, isComplete, placements } = require('./resol
 
 const STATE_VERSION = 1;
 const MAX_SCORE = 100000;
+/** Song titles and artists, as long as the site's catalog allows. */
+const MAX_SONG_TEXT = 250;
 const MAX_ENTRANTS = 512;
 const FORMATS = ['singleElimination', 'doubleElimination'];
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -145,8 +147,8 @@ function parseSong(raw, rules) {
   const chart = {
     songId: requireNumber(songId, 'songId'),
     chartId: requireNumber(chartId, 'chartId'),
-    title: requireName(title, 'Song title'),
-    artist: optionalText(artist, 'Artist', 100),
+    title: optionalText(title, 'Song title', MAX_SONG_TEXT) || fail('INVALID_COMMAND', 'Song title is required.'),
+    artist: optionalText(artist, 'Artist', MAX_SONG_TEXT),
     mode,
     level: requireNumber(level, 'Level'),
   };

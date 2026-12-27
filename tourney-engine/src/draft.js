@@ -23,8 +23,9 @@ function songsOf(draft, action) {
 }
 
 /**
- * Songs to play once the draft is done: pocket picks and protected songs first, then the rest in
- * the order they were drawn, up to the length of the match.
+ * Songs to play once the draft is done: pocket picks, then protected songs, then the rest in the
+ * order they were drawn, up to the length of the match. Protecting only stops a veto, so when the
+ * match is too short a protected song is not played.
  */
 function draftedSongs(draft, rules) {
   const picks = draft.actions.filter((a) => a.action === 'pocketPick' && a.song).map((a) => a.song);
