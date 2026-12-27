@@ -57,6 +57,22 @@ exports.getAllSongs = async (req, res) => {
   res.status(200).json(songs);
 };
 
+/** Every chart with its song, for drawing and picking songs. */
+exports.getAllCharts = async (req, res) => {
+  const rows = await dbconn.executeMysqlQuery(queries.GET_SONG_CATALOG);
+  const charts = rows
+    .filter((row) => row.chart_id && row.mode && row.difficulty)
+    .map((row) => ({
+      songId: row.song_id,
+      chartId: row.chart_id,
+      title: row.title,
+      artist: row.artist || '',
+      mode: row.mode,
+      level: row.difficulty,
+    }));
+  res.status(200).json(charts);
+};
+
 exports.getSongById = async (req, res) => {
   const songId = req.params.id;
   console.log(`Fetching song with id: ${songId}`);

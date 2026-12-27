@@ -155,7 +155,7 @@ SMX_TDB_JWT_KEY=change-me-to-a-long-random-secret
 
 ## Tournament runner
 
-`/api/tournament` stores tournaments run at `/run`. Apply `migration_add_tournament.sql` first. Admins grant the organizer role on the **Accounts** page. Organizers see only their own tournaments; admins see all. See the [spec](../docs/specs/tournament-runner.md).
+`/api/tournament` stores tournaments run at `/run`. Apply `migration_add_tournament.sql`, then `migration_add_tournament_approval.sql` first. Admins grant the organizer role on the **Accounts** page. Organizers see only their own tournaments; admins see all. See the [spec](../docs/specs/tournament-runner.md).
 
 - `POST /:id/commands` `{ baseRevision, deviceId, commands: [{ id, command }] }` applies [`tourney-engine`](../tourney-engine/README.md) commands, all or nothing. Commands already applied are skipped, so a batch can be sent again. A batch based on an old revision gets a 409 listing the commands it missed.
 - `POST /startgg-entrants` `{ url }` reads an event's signups (requires `START_GG_API_KEY`).
@@ -181,6 +181,12 @@ Admins can replace a difficulty's automatic thirds with three custom level range
 
 - `GET /api/weekly-challenge/admin/buckets` (admin): per difficulty, the current pool's chart count by level, the automatic thirds, and the buckets and drawn charts for this week and next.
 - `PUT /api/weekly-challenge/admin/buckets/:difficulty` (admin): body `{ "buckets": [{ "min": 19, "max": 21 }, ...3], "applyToCurrentWeek": false }`; levels are whole numbers 1–30. Send `"buckets": null` to switch back to automatic thirds.
+
+Results reach the public site only through an admin:
+
+- `POST /api/tournament/:id/submit` locks the tournament. If something is missing it answers 422 with a list of `problems`. `withdraw` unlocks it again.
+- `approve` (admin) creates the event, players, matches and scores in one transaction, then rebuilds ratings. Approving twice creates one event. Forfeited matches are not published.
+- `send-back` (admin) returns it with a `note`. `reopen` (admin) removes the published event so the results can be corrected and submitted again.
 
 ## Scripts
 

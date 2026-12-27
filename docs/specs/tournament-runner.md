@@ -229,7 +229,7 @@ Under `/api/tournament`:
 - `GET /:id/score-suggestions`
 - `POST /:id/seed-ranks`: fetch leaderboard ranks
 - `POST /:id/submit`, `POST /:id/withdraw`
-- `POST /:id/approve`, `POST /:id/return`, `POST /:id/reopen`: admin only
+- `POST /:id/approve`, `POST /:id/send-back`, `POST /:id/reopen`: admin only
 - `POST /join`: exchange a helper-link token and name for a helper session; rate limited
 - `POST /:id/helper-link`: create or replace; list and remove helpers
 - `GET /live/:slug` and `GET /live/:slug/stream`: public, filtered state
