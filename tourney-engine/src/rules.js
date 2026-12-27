@@ -73,6 +73,9 @@ function parseRules(changes, base = DEFAULT_RULES) {
     if (left < rules.bestOf) {
       fail('INVALID_COMMAND', `Drawing ${rules.drawCount} charts leaves ${Math.max(left, 0)} after vetoes, but best of ${rules.bestOf} needs ${rules.bestOf}.`);
     }
+    if (2 * rules.pocketPicks > rules.bestOf) {
+      fail('INVALID_COMMAND', `Pocket picks from both players do not fit in a best of ${rules.bestOf}.`);
+    }
     if (2 * (rules.protects + rules.vetoes) > rules.drawCount) {
       fail('INVALID_COMMAND', `Drawing ${rules.drawCount} charts is not enough for every protect and veto.`);
     }
@@ -80,4 +83,10 @@ function parseRules(changes, base = DEFAULT_RULES) {
   return rules;
 }
 
-module.exports = { DIFFICULTIES, SONG_ACTIONS, DEFAULT_RULES, parseRules };
+/** Whether a chart can be played in a round. "Hard+" counts as Hard. */
+function isAllowedChart(rules, chart) {
+  return rules.difficulties.includes(chart.mode.replace(/\+$/, ''))
+    && chart.level >= rules.levelMin && chart.level <= rules.levelMax;
+}
+
+module.exports = { isAllowedChart, DIFFICULTIES, SONG_ACTIONS, DEFAULT_RULES, parseRules };

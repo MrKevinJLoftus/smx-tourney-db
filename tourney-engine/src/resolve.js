@@ -1,4 +1,6 @@
+const { describeDraft } = require('./draft');
 const { tallyMatch } = require('./match');
+const { roundLabel } = require('./rounds');
 
 /** Stands in for a player in a slot that is known to stay empty. */
 const BYE = 'BYE';
@@ -25,7 +27,7 @@ function statusOf(outcome, players, record, tally) {
   if (outcome) return 'complete';
   if (players.includes(null)) return 'pending';
   if (tally?.winnerId) return 'awaitingConfirmation';
-  return record?.songs.length ? 'inProgress' : 'ready';
+  return record?.songs.length || record?.draft ? 'inProgress' : 'ready';
 }
 
 /**
@@ -44,12 +46,16 @@ function resolveMatches(phase) {
     return source.type === 'winner' ? outcome.winnerId : outcome.loserId;
   };
 
+  const lastRounds = {};
+  for (const m of phase.bracket.matches) lastRounds[m.bracket] = Math.max(lastRounds[m.bracket] || 0, m.round);
+
   for (const match of phase.bracket.matches) {
     const base = {
       key: match.key,
       phaseId: phase.id,
       bracket: match.bracket,
       round: match.round,
+      label: roundLabel(phase.format, match.bracket, match.round, lastRounds[match.bracket]),
       rules: match.rules,
       sources: match.sources,
     };
@@ -59,7 +65,7 @@ function resolveMatches(phase) {
       const decider = resolved.get(match.onlyIfSecondSlotWins);
       if (decider.outcome && decider.outcome.winnerId !== decider.players[1]) {
         resolved.set(match.key, {
-          ...base, players: [null, null], songs: [], tally: null, outcome: null, status: 'notNeeded',
+          ...base, players: [null, null], draft: null, songs: [], tally: null, outcome: null, status: 'notNeeded',
         });
         continue;
       }
@@ -73,6 +79,7 @@ function resolveMatches(phase) {
     resolved.set(match.key, {
       ...base,
       players,
+      draft: playable && record?.draft ? describeDraft(record.draft, players, match.rules) : null,
       songs: record?.songs || [],
       tally,
       outcome,

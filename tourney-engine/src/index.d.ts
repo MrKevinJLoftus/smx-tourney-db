@@ -2,7 +2,17 @@
 export const BYE: 'BYE';
 
 export type Format = 'singleElimination' | 'doubleElimination';
-export type Chart = Record<string, unknown>;
+
+/** One chart of the site's song catalog. */
+export interface Chart {
+  songId: number;
+  chartId: number;
+  title: string;
+  artist: string;
+  /** A difficulty, with "+" for its harder version. */
+  mode: string;
+  level: number;
+}
 
 export type Difficulty = 'Beginner' | 'Easy' | 'Hard' | 'Wild' | 'Dual' | 'Full';
 export type SongAction = 'protect' | 'veto' | 'pocketPick';
@@ -32,9 +42,16 @@ export interface EntrantLinks {
   startGgId: number | null;
 }
 
+export interface SongPick {
+  id: string;
+  chart: Chart;
+}
+
 export interface Entrant extends EntrantLinks {
   id: string;
   name: string;
+  /** Publishing creates a player for them. False once linked. */
+  isNewPlayer: boolean;
   checkedIn: boolean;
   disqualified: boolean;
 }
@@ -101,7 +118,7 @@ export type Command = { resets?: Resets } & (
   | { type: 'setDetails'; details: Partial<Details> & { name: string } }
   | { type: 'setCabinets'; cabinets: Cabinet[] }
   | ({ type: 'addEntrant'; entrantId: string; name: string } & Partial<EntrantLinks>)
-  | ({ type: 'updateEntrant'; entrantId: string; name?: string } & Partial<EntrantLinks>)
+  | ({ type: 'updateEntrant'; entrantId: string; name?: string; isNewPlayer?: boolean } & Partial<EntrantLinks>)
   | { type: 'setCheckedIn'; entrantId: string; checkedIn: boolean }
   | { type: 'removeEntrant'; entrantId: string }
   | ({ type: 'setSeeds'; entrantIds: string[] } & Partial<Seeding>)
@@ -110,8 +127,13 @@ export type Command = { resets?: Resets } & (
   | { type: 'startPhase'; phaseId: string; tiebreakWinnerIds?: string[] }
   | { type: 'resetPhase'; phaseId: string }
   | ({ type: 'addLateEntrant'; phaseId: string; entrantId: string; name: string } & Partial<EntrantLinks>)
-  | ({ type: 'setSongs'; songs: { id: string; chart: Chart }[] } & MatchRef)
-  | ({ type: 'addTiebreaker'; song: { id: string; chart: Chart } } & MatchRef)
+  | ({ type: 'drawSongs'; songs: SongPick[] } & MatchRef)
+  /** `song` is null when the player passes. Only a pocket pick brings its own chart. */
+  | ({ type: 'songAction'; action: 'protect' | 'veto'; entrantId: string; song: { id: string } | null } & MatchRef)
+  | ({ type: 'songAction'; action: 'pocketPick'; entrantId: string; song: SongPick | null } & MatchRef)
+  | ({ type: 'undoSongAction' } & MatchRef)
+  | ({ type: 'setSongs'; songs: SongPick[] } & MatchRef)
+  | ({ type: 'addTiebreaker'; song: SongPick } & MatchRef)
   | ({ type: 'setScores'; songId: string; scores: Record<string, number | null> } & MatchRef)
   | ({ type: 'confirmResult' } & MatchRef)
   | ({ type: 'walkover'; loserId: string } & MatchRef)
@@ -137,7 +159,9 @@ export interface TournamentState {
 export type ErrorCode =
   | 'ALREADY_DISQUALIFIED'
   | 'ALREADY_LINKED'
+  | 'CHART_NOT_ALLOWED'
   | 'DUPLICATE_ENTRANT'
+  | 'DUPLICATE_SONG'
   | 'INVALID_COMMAND'
   | 'MATCH_COMPLETE'
   | 'MATCH_DECIDED'
@@ -147,6 +171,7 @@ export type ErrorCode =
   | 'NOT_DISQUALIFIED'
   | 'NOT_ENOUGH_ENTRANTS'
   | 'NOT_FOUND'
+  | 'NOT_YOUR_TURN'
   | 'NO_OPEN_BYE'
   | 'NO_TIEBREAKER_NEEDED'
   | 'PHASE_NOT_COMPLETE'
@@ -172,7 +197,18 @@ export interface Song {
   id: string;
   chart: Chart;
   tiebreaker: boolean;
-  scores: Record<string, number>;
+  /** By entrant id, without those not entered yet. */
+  scores: Partial<Record<string, number>>;
+}
+
+export interface Draft {
+  charts: (SongPick & { protectedBy: string | null; vetoedBy: string | null })[];
+  pocketPicks: (SongPick & { entrantId: string })[];
+  /** Protects, vetoes, pocket picks and passes so far. */
+  actionCount: number;
+  /** The step to take now and how many each player has left. Null once the songs are set. */
+  next: { action: SongAction; left: Record<string, number> } | null;
+  redraws: number;
 }
 
 export type SlotSource =
@@ -184,10 +220,14 @@ export interface Match {
   phaseId: string;
   bracket: 'winners' | 'losers' | 'final' | 'third';
   round: number;
+  /** Such as "Winners final". */
+  label: string;
   rules: Rules;
   sources: SlotSource[];
   /** Two slots: an entrant id, BYE, or null while undecided. */
   players: (string | null)[];
+  /** Null when no songs were drawn. */
+  draft: Draft | null;
   songs: Song[];
   tally: {
     wins: Record<string, number>;
@@ -218,6 +258,12 @@ export interface Phase {
 export function createTournament(details?: Partial<Details>): TournamentState;
 export function applyCommand(state: TournamentState, command: Command): CommandResult;
 export function getPhase(state: TournamentState, phaseId: string): Phase | null;
+/** Everyone who played, best first, across all phases. Null until every phase is complete. */
+export function getStandings(state: TournamentState): { entrantId: string; place: number }[] | null;
+/** Rounds that can have their own rules, before the size of the bracket is known. */
+export function roundChoices(format: Format, thirdPlaceMatch: boolean): { key: string; label: string }[];
+/** Whether a chart can be played under these rules. */
+export function isAllowedChart(rules: Rules, chart: Chart): boolean;
 /** The settings of each phase without its results, ready for a `setPhases` command. */
 export function getPhaseConfigs(state: TournamentState): PhaseConfig[];
 export function drawCharts<T>(pool: readonly T[], count: number, random?: () => number): T[];
