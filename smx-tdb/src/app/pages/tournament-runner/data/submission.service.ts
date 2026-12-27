@@ -10,6 +10,7 @@ export class SubmissionService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
 
+  // The revision is the version on screen, so that nobody submits or publishes results they have not seen.
   submit(id: string, revision: number): Promise<void> {
     return this.post(id, 'submit', { revision });
   }
@@ -18,12 +19,12 @@ export class SubmissionService {
     return this.post(id, 'withdraw');
   }
 
-  sendBack(id: string, note: string): Promise<void> {
-    return this.post(id, 'send-back', { note });
+  sendBack(id: string, revision: number, note: string): Promise<void> {
+    return this.post(id, 'send-back', { revision, note });
   }
 
-  approve(id: string): Promise<{ ratingsRebuilt: boolean }> {
-    return this.post(id, 'approve');
+  approve(id: string, revision: number): Promise<{ ratingsRebuilt: boolean }> {
+    return this.post(id, 'approve', { revision });
   }
 
   reopen(id: string): Promise<{ ratingsRebuilt: boolean }> {

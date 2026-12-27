@@ -51,7 +51,11 @@
           @if (unlinked().length; as count) {
             <p>
               {{ count }} {{ count === 1 ? 'player is' : 'players are' }} not linked to a player on this site. Link them, or mark them as new.
-              <button mat-stroked-button type="button" (click)="markAsNew(unlinked(), true)">Mark {{ count === 1 ? 'them' : 'all ' + count }} as new</button>
+              @if (likelyNew().length; as newCount) {
+                <button mat-stroked-button type="button" (click)="markAsNew(likelyNew(), true)">
+                  Mark {{ newCount < count ? newCount + ' without a match' : count === 1 ? 'them' : 'all ' + count }} as new
+                </button>
+              }
             </p>
           } @else {
             <p>An admin checks the results before they appear on the site. You can't make changes while they wait, but you can withdraw them.</p>
@@ -78,6 +82,12 @@
           } @else {
             @if (row.entrant.isNewPlayer) { <span class="tag">New player</span> }
             @if (!session.isLocked()) {
+              @let found = linker.matchesFor(row.entrant);
+              @if (found.length === 1) {
+                <button mat-stroked-button type="button" (click)="linker.linkPlayers([{ entrant: row.entrant, player: found[0] }])">Link to {{ found[0].username }}</button>
+              } @else if (found.length) {
+                <span class="tag">{{ found.length }} players match</span>
+              }
               <button mat-button type="button" [attr.aria-label]="'Link ' + row.entrant.name" (click)="linker.choose(row.entrant, 'player')">Link…</button>
               <button mat-button type="button" [attr.aria-label]="row.entrant.name + (row.entrant.isNewPlayer ? ' is not new' : ' is new')" (click)="markAsNew([row.entrant], !row.entrant.isNewPlayer)">
                 {{ row.entrant.isNewPlayer ? 'Not new' : 'New player' }}

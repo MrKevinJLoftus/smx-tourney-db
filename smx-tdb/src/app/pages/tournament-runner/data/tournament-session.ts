@@ -27,7 +27,7 @@ export class TournamentSession implements OnDestroy {
 
   id = '';
   revision = 0;
-  private saving: Promise<void> | null = null;
+  private saving: Promise<boolean> | null = null;
   private isClosed = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
 
@@ -101,19 +101,26 @@ export class TournamentSession implements OnDestroy {
     return !error;
   }
 
-  /** Saves waiting changes, joining a save that is already running. */
-  flush(): Promise<void> {
+  /**
+   * Saves waiting changes, joining a save that is already running.
+   * @returns whether everything was saved. False too when changes were dropped for a newer version.
+   */
+  flush(): Promise<boolean> {
     this.saving ??= this.saveAll().finally(() => (this.saving = null));
     return this.saving;
   }
 
-  /** @returns whether everything is saved */
-  async saveNow(): Promise<boolean> {
-    await this.flush();
-    return !this.unsaved().length;
+  /** Disqualifies a player after asking. */
+  async disqualify(entrantId: string): Promise<void> {
+    const confirmed = await this.confirm(
+      `Disqualify ${this.state()?.entrants[entrantId]?.name} from the tournament?`,
+      'They forfeit every match without a confirmed result, and any songs and scores in those are erased. Confirmed results stand. You can reinstate them under Entrants, but the erased scores do not come back.',
+      'Disqualify'
+    );
+    if (confirmed) await this.runOrTell({ type: 'disqualifyEntrant', entrantId });
   }
 
-  private async saveAll(): Promise<void> {
+  private async saveAll(): Promise<boolean> {
     clearTimeout(this.retryTimer);
     try {
       while (this.unsaved().length) {
@@ -122,6 +129,7 @@ export class TournamentSession implements OnDestroy {
         this.unsaved.update((list) => list.slice(batch.length));
         this.saveError.set('');
       }
+      return true;
     } catch (error) {
       if (error instanceof OutOfDateError) {
         await this.reload();
@@ -130,6 +138,7 @@ export class TournamentSession implements OnDestroy {
         this.saveError.set((error as Error).message);
         if (!this.isClosed) this.retryTimer = setTimeout(() => void this.flush(), RETRY_MS);
       }
+      return false;
     }
   }
 
@@ -144,13 +153,11 @@ export class TournamentSession implements OnDestroy {
       ...matches.map((m) => matchName(m.phaseId, m.matchKey)),
       ...phaseIds.map((id) => `all of ${state.phases.find((p) => p.id === id)?.name}`),
     ];
-    const ref = this.dialog.open(ConfirmationDialogComponent, {
-      data: {
-        title: 'Discard later results?',
-        message: `This erases: ${parts.join(', ')}.`,
-        confirmText: 'Discard and continue',
-      },
-    });
+    return this.confirm('Discard later results?', `This erases: ${parts.join(', ')}.`, 'Discard and continue');
+  }
+
+  private async confirm(title: string, message: string, confirmText: string): Promise<boolean> {
+    const ref = this.dialog.open(ConfirmationDialogComponent, { data: { title, message, confirmText } });
     return (await firstValueFrom(ref.afterClosed())) === true;
   }
 }

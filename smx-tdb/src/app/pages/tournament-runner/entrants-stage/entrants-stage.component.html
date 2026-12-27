@@ -54,10 +54,10 @@
         <button mat-button type="button" class="push" (click)="dropAbsent()">Drop everyone not checked in</button>
       }
     </div>
-    @if (certainMatches().length; as count) {
+    @if (linker.certainMatches().length; as count) {
       <p>
         {{ count }} {{ count === 1 ? 'entrant has' : 'entrants have' }} the same name as one player on this site.
-        <button mat-stroked-button type="button" (click)="linker.linkPlayers(certainMatches())">Link {{ count === 1 ? 'them' : 'all ' + count }}</button>
+        <button mat-stroked-button type="button" (click)="linker.linkPlayers(linker.certainMatches())">Link {{ count === 1 ? 'them' : 'all ' + count }}</button>
       </p>
     }
     @for (entrant of entrants(); track entrant.id) {
@@ -71,7 +71,7 @@
           <input matInput maxlength="100" #entrantName [attr.aria-label]="'Name of ' + entrant.name" [value]="entrant.name" (change)="rename(entrant, entrantName)" />
         </mat-form-field>
 
-        @let found = matchesFor(entrant);
+        @let found = linker.matchesFor(entrant);
         @if (entrant.playerId) {
           <span class="tag">Player linked</span>
         } @else if (found.length === 1) {

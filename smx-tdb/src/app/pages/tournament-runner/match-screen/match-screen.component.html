@@ -35,14 +35,14 @@
         @if (canEdit()) {
           <div class="row">
             <button mat-flat-button type="button" [disabled]="isDrawing()" (click)="drawTiebreaker()">Draw a tiebreaker</button>
-            <app-chart-picker class="grow" label="Or choose the song" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="addTiebreaker($event)" />
+            <app-chart-picker class="grow" label="Or choose the song" [rules]="current.rules" [usedSongIds]="matchSongIds()" (picked)="addTiebreaker($event)" />
           </div>
         }
       }
     </mat-card-content>
   </mat-card>
 
-  @if (current.draft || (canEdit() && !hasScores())) {
+  @if (current.draft || canAddSong() || (canEdit() && !hasScores())) {
     <mat-card>
       <mat-card-content>
         <div class="row">
@@ -50,13 +50,12 @@
           @if (current.draft?.redraws; as redraws) { <span class="tag">Drawn {{ redraws + 1 }} times</span> }
         </div>
 
+        @if (canAddSong()) {
+          <app-chart-picker label="Add a song" [rules]="current.rules" [usedSongIds]="handPickedSongIds()" (picked)="addSong($event)" />
+        }
         @if (canEdit() && !hasScores()) {
           @if (isPickingByHand()) {
-            @if (regularSongs().length < current.rules.bestOf || current.draft) {
-              <app-chart-picker label="Add a song" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="addSong($event)" />
-            } @else {
-              <p class="muted">All {{ current.rules.bestOf }} songs are chosen.</p>
-            }
+            @if (!canAddSong()) { <p class="muted">All {{ current.rules.bestOf }} songs are chosen.</p> }
             @if (current.rules.songPicking === 'draw') {
               <button mat-button type="button" (click)="isByHand.set(false)">Back to the draw</button>
             }
@@ -72,7 +71,7 @@
         }
 
         @if (current.draft; as draft) {
-          @if (!isPickingByHand()) {
+          @if (!isPickingByHand() || hasScores()) {
             @let next = canEdit() ? draft.next : null;
             @if (next) {
               <div class="row step">
@@ -87,7 +86,7 @@
                 <button mat-button type="button" (click)="pass(next.action)">Pass</button>
               </div>
               @if (next.action === 'pocketPick') {
-                <app-chart-picker [label]="'Song for ' + playerName(actorId())" [rules]="current.rules" [usedSongIds]="usedSongIds()" (picked)="pocketPick($event)" />
+                <app-chart-picker [label]="'Song for ' + playerName(actorId())" [rules]="current.rules" [usedSongIds]="draftSongIds()" (picked)="pocketPick($event)" />
               }
             }
             @for (song of draft.charts; track song.id) {
@@ -95,6 +94,7 @@
                 <span class="grow name">
                   <span class="title">{{ song.chart.title }}</span> <span class="muted">{{ song.chart.mode }} {{ song.chart.level }}</span>
                 </span>
+                @if (!song.vetoedBy && isLeftOut(current, song.id)) { <span class="tag">Not in this match</span> }
                 @if (song.protectedBy) {
                   <span class="tag">Protected by {{ playerName(song.protectedBy) }}</span>
                 } @else if (song.vetoedBy) {

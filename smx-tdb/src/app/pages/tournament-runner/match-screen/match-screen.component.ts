@@ -47,17 +47,32 @@ export class MatchScreenComponent {
   });
   readonly hasScores = computed(() => !!this.match()?.songs.some((s) => Object.keys(s.scores).length));
   readonly isDrawing = signal(false);
-  /** Choosing songs by hand in a round that normally draws them. */
-  readonly isByHand = linkedSignal({ source: this.matchKey, computation: () => false });
-
-  readonly usedSongIds = computed(() => {
+  /** Songs that people chose instead of drawing. Choosing by hand replaces a draw. */
+  readonly handPicked = computed(() => {
     const match = this.match();
-    if (!match) return [];
-    const drafted = this.isPickingByHand() ? [] : [...(match.draft?.charts ?? []), ...(match.draft?.pocketPicks ?? [])];
-    return [...match.songs, ...drafted].map((s) => s.chart.songId);
+    return match && !match.draft ? match.songs.filter((s) => !s.tiebreaker) : [];
+  });
+  private readonly hasHandPicked = computed(() => this.handPicked().length > 0);
+  /** Choosing songs by hand in a round that normally draws them. */
+  readonly isByHand = linkedSignal({
+    source: () => `${this.phaseId()}/${this.matchKey()}/${this.hasHandPicked()}`,
+    computation: () => this.hasHandPicked(),
   });
   readonly isPickingByHand = computed(() => this.match()?.rules.songPicking === 'free' || this.isByHand());
-  readonly regularSongs = computed(() => this.match()?.songs.filter((s) => !s.tiebreaker) ?? []);
+  /** Songs chosen by hand can be added one at a time, also between scores. */
+  readonly canAddSong = computed(() => {
+    const match = this.match();
+    return !!match && this.canEdit() && this.isPickingByHand() && !match.tally?.winnerId
+      && !(match.draft && this.hasScores()) && this.handPicked().length < match.rules.bestOf;
+  });
+
+  readonly matchSongIds = computed(() => this.match()?.songs.map((s) => s.chart.songId) ?? []);
+  readonly handPickedSongIds = computed(() => this.handPicked().map((s) => s.chart.songId));
+  /** A pocket pick can't be a song that was drawn or already picked. */
+  readonly draftSongIds = computed(() => {
+    const draft = this.match()?.draft;
+    return [...(draft?.charts ?? []), ...(draft?.pocketPicks ?? [])].map((s) => s.chart.songId);
+  });
 
   /** Whose protect, veto or pick is next: whoever has most left, then the better seed. */
   readonly actorId = linkedSignal(() => {
@@ -80,13 +95,19 @@ export class MatchScreenComponent {
     const match = this.match();
     if (!match) return;
     if (match.draft?.actionCount && !(await this.confirm('Draw again?', 'The protects, vetoes and pocket picks so far are discarded.', 'Draw again'))) return;
-    await this.withDraw(match, match.rules.drawCount, [], (songs) => ({ type: 'drawSongs', ...this.ref(), songs }));
+    await this.withDraw(match, match.rules.drawCount, async () => [], (songs) => ({ type: 'drawSongs', ...this.ref(), songs }));
   }
 
   async drawTiebreaker(): Promise<void> {
     const match = this.match();
     if (!match) return;
-    await this.withDraw(match, 1, this.usedSongIds(), ([song]) => ({ type: 'addTiebreaker', ...this.ref(), song }));
+    // Songs that were drawn but not played can come back, vetoed ones only when nothing else is left.
+    await this.withDraw(match, 1, async () => {
+      const played = this.matchSongIds();
+      const vetoed = (match.draft?.charts ?? []).filter((s) => s.vetoedBy).map((s) => s.chart.songId);
+      const others = await this.catalog.allowed(match.rules, [...played, ...vetoed]);
+      return others.length ? [...played, ...vetoed] : played;
+    }, ([song]) => ({ type: 'addTiebreaker', ...this.ref(), song }));
   }
 
   act(action: 'protect' | 'veto', songId: string): void {
@@ -106,15 +127,20 @@ export class MatchScreenComponent {
   }
 
   addSong(chart: Chart): void {
-    this.setSongs([...this.regularSongs(), { id: newId(), chart }]);
+    this.setSongs([...this.handPicked(), { id: newId(), chart }]);
   }
 
   removeSong(song: Song): void {
-    this.setSongs(this.regularSongs().filter((s) => s.id !== song.id));
+    this.setSongs(this.handPicked().filter((s) => s.id !== song.id));
   }
 
   addTiebreaker(chart: Chart): void {
     this.run({ type: 'addTiebreaker', ...this.ref(), song: { id: newId(), chart } });
+  }
+
+  /** Drawn and not vetoed, but the match was too short for it. */
+  isLeftOut(match: Match, songId: string): boolean {
+    return !match.draft?.next && !match.songs.some((s) => s.id === songId);
   }
 
   hasScore(song: Song): boolean {
@@ -152,11 +178,8 @@ export class MatchScreenComponent {
     }
   }
 
-  async disqualify(entrantId: string): Promise<void> {
-    const message = 'They forfeit this and every later match. Results so far stand. You can undo this under Entrants.';
-    if (await this.confirm(`Disqualify ${this.playerName(entrantId)} from the tournament?`, message, 'Disqualify')) {
-      this.run({ type: 'disqualifyEntrant', entrantId });
-    }
+  disqualify(entrantId: string): void {
+    void this.session.disqualify(entrantId);
   }
 
   resultText(match: Match): string {
@@ -194,12 +217,12 @@ export class MatchScreenComponent {
   }
 
   private async withDraw(
-    match: Match, count: number, usedSongIds: number[], toCommand: (songs: { id: string; chart: Chart }[]) => Command
+    match: Match, count: number, getUsedSongIds: () => Promise<number[]>, toCommand: (songs: { id: string; chart: Chart }[]) => Command
   ): Promise<void> {
     if (this.isDrawing()) return;
     this.isDrawing.set(true);
     try {
-      await this.session.runOrTell(toCommand(await this.catalog.draw(match.rules, count, usedSongIds)));
+      await this.session.runOrTell(toCommand(await this.catalog.draw(match.rules, count, await getUsedSongIds())));
     } catch (error) {
       this.messageService.show((error as Error).message);
     } finally {

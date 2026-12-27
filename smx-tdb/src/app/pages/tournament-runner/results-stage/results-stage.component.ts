@@ -42,6 +42,8 @@ export class ResultsStageComponent {
     return places?.map(({ entrantId, place }) => ({ place, entrant: state!.entrants[entrantId] })) ?? null;
   });
   readonly unlinked = computed(() => (this.standings() ?? []).map((s) => s.entrant).filter((e) => !e.playerId && !e.isNewPlayer));
+  /** Unlinked players without a namesake on the site, who are most likely new. */
+  readonly likelyNew = computed(() => this.unlinked().filter((e) => !this.linker.matchesFor(e).length));
   readonly unfinished = computed(() => {
     const state = this.session.state();
     return (state?.phases ?? []).filter((p) => getPhase(state!, p.id)?.status !== 'complete').map((p) => p.name);
@@ -65,7 +67,7 @@ export class ResultsStageComponent {
 
   async submit(): Promise<void> {
     await this.perform(async (id) => {
-      if (!(await this.session.saveNow())) throw new Error('Your last changes are not saved yet. Try again once they are.');
+      if (!(await this.session.flush())) throw new Error('Your last changes could not be saved. Check the results before you submit.');
       await this.submissions.submit(id, this.session.revision);
     });
   }
@@ -76,13 +78,13 @@ export class ResultsStageComponent {
 
   async sendBack(): Promise<void> {
     if (!this.note.value.trim()) return;
-    const sent = await this.perform((id) => this.submissions.sendBack(id, this.note.value));
+    const sent = await this.perform((id) => this.submissions.sendBack(id, this.session.revision, this.note.value));
     if (sent) this.note.reset();
   }
 
   async approve(): Promise<void> {
     await this.perform(async (id) => {
-      const { ratingsRebuilt } = await this.submissions.approve(id);
+      const { ratingsRebuilt } = await this.submissions.approve(id, this.session.revision);
       this.messageService.show(ratingsRebuilt ? 'The results are published.' : `The results are published. ${RATINGS_FAILED}`);
     });
   }
