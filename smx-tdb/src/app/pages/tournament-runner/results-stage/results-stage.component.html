@@ -1,0 +1,111 @@
+@let info = session.info();
+@let places = standings();
+
+@if (info?.reviewNote) {
+  <mat-card>
+    <mat-card-content>
+      <h2>Sent back by an admin</h2>
+      <p class="name">{{ info?.reviewNote }}</p>
+    </mat-card-content>
+  </mat-card>
+}
+
+<mat-card>
+  <mat-card-content>
+    @switch (info?.status) {
+      @case ('published') {
+        <h2>Published</h2>
+        @if (info?.eventId; as eventId) {
+          <p><a mat-stroked-button [routerLink]="['/event', eventId]">See the event</a></p>
+        } @else {
+          <p>The event was deleted from the site since.</p>
+        }
+        @if (isAdmin) {
+          <button mat-button type="button" [disabled]="isBusy()" (click)="reopen()">Reopen to correct it</button>
+        }
+      }
+      @case ('submitted') {
+        <h2>Waiting for approval</h2>
+        <p class="muted">Submitted {{ info?.submittedAt | date: 'medium' }}. Nothing is published until an admin approves.</p>
+        @if (isAdmin) {
+          <div class="row">
+            <button mat-flat-button type="button" [disabled]="isBusy()" (click)="approve()">Approve and publish</button>
+          </div>
+          <form class="row" style="margin: 16px 0" (submit)="$event.preventDefault(); sendBack()">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="grow">
+              <mat-label>What needs to change?</mat-label>
+              <textarea matInput rows="2" maxlength="500" [formControl]="note"></textarea>
+            </mat-form-field>
+            <button mat-stroked-button type="submit" [disabled]="isBusy() || !note.value.trim()">Send back</button>
+          </form>
+        }
+        <button mat-button type="button" [disabled]="isBusy()" (click)="withdraw()">Withdraw to make changes</button>
+      }
+      @default {
+        <h2>Submit results</h2>
+        @if (!places) {
+          <p>
+            @if (unfinished().length) { Finish {{ unfinished().join(', ') }} first. } @else { Set up and play the tournament first. }
+          </p>
+        } @else {
+          @if (unlinked().length; as count) {
+            <p>
+              {{ count }} {{ count === 1 ? 'player is' : 'players are' }} not linked to a player on this site. Link them, or mark them as new.
+              @if (likelyNew().length; as newCount) {
+                <button mat-stroked-button type="button" (click)="markAsNew(likelyNew(), true)">
+                  Mark {{ newCount < count ? newCount + ' without a match' : count === 1 ? 'them' : 'all ' + count }} as new
+                </button>
+              }
+            </p>
+          } @else {
+            <p>An admin checks the results before they appear on the site. You can't make changes while they wait, but you can withdraw them.</p>
+          }
+          <button mat-flat-button type="button" [disabled]="isBusy() || !!unlinked().length" (click)="submit()">Submit for approval</button>
+        }
+      }
+    }
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  </mat-card-content>
+</mat-card>
+
+@if (places) {
+  <mat-card>
+    <mat-card-content>
+      <h2>Placements</h2>
+      @for (row of places; track row.entrant.id) {
+        <div class="list-row">
+          <strong style="min-width: 40px">{{ row.place }}.</strong>
+          <span class="grow name">{{ row.entrant.name }}</span>
+          @if (row.entrant.disqualified) { <span class="tag">Disqualified</span> }
+          @if (row.entrant.playerId) {
+            <span class="tag">Player linked</span>
+          } @else {
+            @if (row.entrant.isNewPlayer) { <span class="tag">New player</span> }
+            @if (!session.isLocked()) {
+              @let found = linker.matchesFor(row.entrant);
+              @if (found.length === 1) {
+                <button mat-stroked-button type="button" (click)="linker.linkPlayers([{ entrant: row.entrant, player: found[0] }])">Link to {{ found[0].username }}</button>
+              } @else if (found.length) {
+                <span class="tag">{{ found.length }} players match</span>
+              }
+              <button mat-button type="button" [attr.aria-label]="'Link ' + row.entrant.name" (click)="linker.choose(row.entrant, 'player')">Link…</button>
+              <button mat-button type="button" [attr.aria-label]="row.entrant.name + (row.entrant.isNewPlayer ? ' is not new' : ' is new')" (click)="markAsNew([row.entrant], !row.entrant.isNewPlayer)">
+                {{ row.entrant.isNewPlayer ? 'Not new' : 'New player' }}
+              </button>
+            }
+          }
+        </div>
+      }
+    </mat-card-content>
+  </mat-card>
+}
+
+@if (forfeits().length) {
+  <mat-card>
+    <mat-card-content>
+      <h2>Forfeits</h2>
+      <p class="muted">These matches count for placements but are not published and do not affect ratings.</p>
+      @for (match of forfeits(); track match.key) { <div class="list-row name">{{ match.label }}</div> }
+    </mat-card-content>
+  </mat-card>
+}

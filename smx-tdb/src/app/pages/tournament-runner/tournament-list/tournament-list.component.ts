@@ -31,6 +31,10 @@ export class TournamentListComponent implements OnInit {
     void this.load();
   }
 
+  statusLabel(tournament: TournamentSummary): string {
+    return { draft: 'Not started', running: 'Running', submitted: 'Waiting for approval', published: 'Published' }[tournament.status];
+  }
+
   async load(): Promise<void> {
     try {
       this.tournaments.set(await this.store.list());

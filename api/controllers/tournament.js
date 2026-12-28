@@ -22,6 +22,33 @@ exports.applyCommands = async (req, res) => {
   res.status(200).json(await tournamentService.applyCommands(Number(req.params.id), req.body, req.userData));
 };
 
+exports.countSubmitted = async (req, res) => {
+  res.status(200).json({ count: await tournamentService.countSubmitted(req.userData) });
+};
+
+exports.submitTournament = async (req, res) => {
+  await tournamentService.submitTournament(Number(req.params.id), req.body?.revision, req.userData);
+  res.status(204).end();
+};
+
+exports.withdrawTournament = async (req, res) => {
+  await tournamentService.withdrawTournament(Number(req.params.id), req.userData);
+  res.status(204).end();
+};
+
+exports.sendBackTournament = async (req, res) => {
+  await tournamentService.sendBackTournament(Number(req.params.id), req.body?.revision, req.body?.note, req.userData);
+  res.status(204).end();
+};
+
+exports.approveTournament = async (req, res) => {
+  res.status(200).json(await tournamentService.approveTournament(Number(req.params.id), req.body?.revision, req.userData));
+};
+
+exports.reopenTournament = async (req, res) => {
+  res.status(200).json(await tournamentService.reopenTournament(Number(req.params.id), req.userData));
+};
+
 exports.matchNames = async (req, res) => {
   res.status(200).json(await entrantLookup.matchNames(req.body?.names));
 };

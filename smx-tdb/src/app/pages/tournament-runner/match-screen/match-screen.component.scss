@@ -1,0 +1,16 @@
+.score { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.player {
+  display: flex; flex-direction: column; min-width: 0; padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+}
+.player.winner { border-color: var(--mat-sys-primary, #ffabf3); }
+.player .name { font-size: 18px; font-weight: 500; }
+.wins { font-size: 32px; line-height: 1.2; }
+.step { margin: 12px 0; }
+.vetoed .title { text-decoration: line-through; opacity: 0.6; }
+.won input { font-weight: 700; color: var(--mat-sys-primary, #ffabf3); }
+.list-row .muted, .list-row .tag { margin-left: 4px; }
+.song { flex: 1 1 200px; min-width: 0; }
+.scores { display: flex; flex: 0 1 324px; gap: 12px; min-width: 0; }
+.scores mat-form-field { flex: 1; min-width: 0; }
+@media (max-width: 599px) { .scores { flex: 1 1 100%; } }

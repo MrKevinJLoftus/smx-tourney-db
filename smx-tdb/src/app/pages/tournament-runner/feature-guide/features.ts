@@ -1,10 +1,11 @@
-export type Stage = 'setup' | 'entrants' | 'seeding' | 'bracket';
+export type Stage = 'setup' | 'entrants' | 'seeding' | 'bracket' | 'results';
 
 export const STAGES: { id: Stage; label: string }[] = [
   { id: 'setup', label: 'Setup' },
   { id: 'entrants', label: 'Entrants' },
   { id: 'seeding', label: 'Seeding' },
   { id: 'bracket', label: 'Bracket' },
+  { id: 'results', label: 'Results' },
 ];
 
 /** What the runner can do, for the feature guide. List only features that are built. */
@@ -51,5 +52,35 @@ export const FEATURES: { stage: Stage; title: string; description: string }[] = 
     stage: 'bracket',
     title: 'Generate the bracket',
     description: 'Creates the bracket from the current seeds and gives byes to the top seeds. You can undo it to change entrants or seeds.',
+  },
+  {
+    stage: 'bracket',
+    title: 'Draw songs',
+    description: 'Open a match to draw songs at random, then record protects, vetoes and pocket picks. You can draw again, or choose the songs by hand.',
+  },
+  {
+    stage: 'bracket',
+    title: 'Enter scores',
+    description: 'Type each score and see who leads. The match ends as soon as it is decided, and confirming the result moves the winner on. A level match gets a tiebreaker song.',
+  },
+  {
+    stage: 'bracket',
+    title: 'Correct a result',
+    description: 'Reopen any match to fix it. If later matches depend on it, they are listed first and reset only if you agree.',
+  },
+  {
+    stage: 'bracket',
+    title: 'Forfeits and disqualifications',
+    description: 'Record a no-show for one match, or remove a player from the rest of the tournament. A disqualified player can be reinstated under Entrants.',
+  },
+  {
+    stage: 'results',
+    title: 'Submit for approval',
+    description: 'Check the placements, link each player or mark them as new, then send the results to an admin. You can withdraw them while they wait.',
+  },
+  {
+    stage: 'results',
+    title: 'Publishing',
+    description: 'When an admin approves, the event, matches and scores appear on this site and ratings are updated. Forfeits are not published as matches.',
   },
 ];

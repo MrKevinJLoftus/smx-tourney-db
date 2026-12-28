@@ -23,14 +23,16 @@
           <a class="grow title-link" [routerLink]="['/run', tournament.id]">
             <strong>{{ tournament.name }}</strong>
             <span class="muted">
-              {{ tournament.status === 'running' ? 'Running' : 'Not started' }}
+              {{ statusLabel(tournament) }}
               @if (tournament.date) { · {{ tournament.date | date: 'mediumDate' }} }
               @if (showOwner) { · {{ tournament.owner || 'No owner' }} }
             </span>
           </a>
-          <button mat-icon-button type="button" [attr.aria-label]="'Delete ' + tournament.name" (click)="remove(tournament)">
-            <mat-icon>delete</mat-icon>
-          </button>
+          @if (tournament.status !== 'published') {
+            <button mat-icon-button type="button" [attr.aria-label]="'Delete ' + tournament.name" (click)="remove(tournament)">
+              <mat-icon>delete</mat-icon>
+            </button>
+          }
         </mat-card-content>
       </mat-card>
     } @empty {

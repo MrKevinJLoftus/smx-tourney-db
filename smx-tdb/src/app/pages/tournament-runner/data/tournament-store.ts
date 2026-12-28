@@ -4,12 +4,18 @@ export interface TournamentSummary {
   id: string;
   name: string;
   date: string | null;
-  status: 'draft' | 'running';
+  /** Submitted and published tournaments can't be changed. */
+  status: 'draft' | 'running' | 'submitted' | 'published';
   owner: string | null;
   updatedAt: string;
+  submittedAt: string | null;
+  /** Why an admin sent the results back. */
+  reviewNote: string | null;
+  /** The event it was published as. */
+  eventId: number | null;
 }
 
-export interface LoadedTournament {
+export interface LoadedTournament extends TournamentSummary {
   revision: number;
   state: TournamentState;
 }

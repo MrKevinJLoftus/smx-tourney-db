@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
@@ -9,12 +9,10 @@ import { MessageService } from '../../../services/message.service';
 import { PlayerService } from '../../../services/player.service';
 import { ConfirmationDialogComponent } from '../../../shared/components/confirmation-dialog/confirmation-dialog.component';
 import { SharedModule } from '../../../shared/shared.module';
-import { EntrantLookupService, PlayerMatch } from '../data/entrant-lookup.service';
+import { EntrantLookupService } from '../data/entrant-lookup.service';
+import { EntrantLinker, nameKey } from '../data/entrant-linker';
 import { newId } from '../data/ids';
 import { TournamentSession } from '../data/tournament-session';
-import { LinkDialogComponent, LinkDialogData } from './link-dialog.component';
-
-const nameKey = (name: string) => name.trim().toLowerCase();
 
 @Component({
   selector: 'app-entrants-stage',
@@ -24,6 +22,7 @@ const nameKey = (name: string) => name.trim().toLowerCase();
 })
 export class EntrantsStageComponent {
   readonly session = inject(TournamentSession);
+  readonly linker = inject(EntrantLinker);
   private readonly lookup = inject(EntrantLookupService);
   private readonly playerService = inject(PlayerService);
   private readonly messageService = inject(MessageService);
@@ -47,24 +46,6 @@ export class EntrantsStageComponent {
   readonly pasted = new FormControl('', { nonNullable: true });
   readonly startGgUrl = new FormControl('', { nonNullable: true });
   readonly isImporting = signal(false);
-
-  /** Players with the same name as an entrant who isn't linked yet, by lowercase name. */
-  private readonly matches = signal(new Map<string, PlayerMatch[]>());
-  private readonly askedNames = new Set<string>();
-  /** Entrants with exactly one player of that name whom nobody else is linked to. */
-  readonly certainMatches = computed(() =>
-    this.entrants().flatMap((entrant) => {
-      const players = this.matchesFor(entrant);
-      return players.length === 1 ? [{ entrant, player: players[0] }] : [];
-    })
-  );
-
-  constructor() {
-    effect(() => {
-      const names = this.entrants().filter((e) => !e.playerId).map((e) => e.name);
-      untracked(() => void this.findMatches(names));
-    });
-  }
 
   displayPlayer(value: string | Player): string {
     return typeof value === 'string' ? value : value.username;
@@ -164,6 +145,11 @@ export class EntrantsStageComponent {
     else void this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, name });
   }
 
+  setDisqualified(entrant: Entrant, isDisqualified: boolean): void {
+    if (isDisqualified) void this.session.disqualify(entrant.id);
+    else void this.session.runOrTell({ type: 'reinstateEntrant', entrantId: entrant.id });
+  }
+
   remove(entrant: Entrant): void {
     void this.session.runOrTell({ type: 'removeEntrant', entrantId: entrant.id });
   }
@@ -185,72 +171,5 @@ export class EntrantsStageComponent {
     // Someone may have been checked in while the question was open.
     const still = this.entrants().filter((e) => !e.checkedIn && absent.some((a) => a.id === e.id));
     await this.session.runOrTell(...still.map((e): Command => ({ type: 'removeEntrant', entrantId: e.id })));
-  }
-
-  // ---------- Links ----------
-
-  matchesFor(entrant: Entrant): PlayerMatch[] {
-    if (entrant.playerId) return [];
-    const taken = new Set(this.entrants().map((e) => e.playerId));
-    return (this.matches().get(nameKey(entrant.name)) ?? []).filter((p) => !taken.has(p.id));
-  }
-
-  async linkPlayer(entrant: Entrant, player: PlayerMatch): Promise<void> {
-    if (await this.session.runOrTell(this.linkCommand(entrant, player))) await this.saveAccounts([entrant.id]);
-  }
-
-  async linkCertain(): Promise<void> {
-    const pairs = this.certainMatches();
-    const done = await this.session.runOrTell(...pairs.map((p) => this.linkCommand(p.entrant, p.player)));
-    if (done) await this.saveAccounts(pairs.map((p) => p.entrant.id));
-  }
-
-  async openLink(entrant: Entrant, kind: LinkDialogData['kind']): Promise<void> {
-    const choice = await firstValueFrom(
-      this.dialog
-        .open<LinkDialogComponent, LinkDialogData, PlayerMatch>(LinkDialogComponent, { data: { entrant, kind }, width: '480px' })
-        .afterClosed()
-    );
-    if (!choice) return;
-    if (kind === 'player') {
-      await this.linkPlayer(entrant, choice);
-    } else if (await this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, smxAccountId: choice.id })) {
-      await this.saveAccounts([entrant.id]);
-    }
-  }
-
-  unlink(entrant: Entrant, key: 'playerId' | 'smxAccountId'): void {
-    void this.session.runOrTell({ type: 'updateEntrant', entrantId: entrant.id, [key]: null });
-  }
-
-  private linkCommand(entrant: Entrant, player: PlayerMatch): Command {
-    const account = entrant.smxAccountId ?? player.smxAccountId;
-    return { type: 'updateEntrant', entrantId: entrant.id, playerId: player.id, smxAccountId: account };
-  }
-
-  /** Remembers SMX accounts on the players' own records. The server ignores ones it already has. */
-  private async saveAccounts(entrantIds: string[]): Promise<void> {
-    for (const id of entrantIds) {
-      const entrant = this.session.state()?.entrants[id];
-      if (!entrant?.playerId || !entrant.smxAccountId) continue;
-      try {
-        await this.lookup.saveSmxAccount(entrant.playerId, entrant.smxAccountId);
-      } catch (error) {
-        this.messageService.show(`Linked for this tournament only. ${(error as Error).message}`);
-      }
-    }
-  }
-
-  private async findMatches(names: string[]): Promise<void> {
-    const fresh = names.filter((name) => !this.askedNames.has(nameKey(name)));
-    if (!fresh.length) return;
-    fresh.forEach((name) => this.askedNames.add(nameKey(name)));
-    try {
-      const found = await this.lookup.matchNames(fresh);
-      this.matches.update((known) => new Map([...known, ...found.map((m) => [nameKey(m.name), m.players] as const)]));
-    } catch {
-      // Only suggestions are missing, and linking by hand still works. Ask again next time.
-      fresh.forEach((name) => this.askedNames.delete(nameKey(name)));
-    }
   }
 }

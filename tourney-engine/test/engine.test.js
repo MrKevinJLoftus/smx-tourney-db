@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTournament, applyCommand, getPhase, getPhaseConfigs, drawCharts, BYE, DEFAULT_RULES } = require('../src');
+const { createTournament, applyCommand, getPhase, getStandings, getPhaseConfigs, drawCharts, BYE, DEFAULT_RULES } = require('../src');
 
 // ---------- Helpers ----------
 
@@ -44,7 +44,11 @@ function begin(count, phases = [config()]) {
 
 const matchOf = (state, matchKey, phaseId = 'main') => getPhase(state, phaseId).matches.find((m) => m.key === matchKey);
 const at = (matchKey, phaseId = 'main') => ({ phaseId, matchKey });
-const songs = (n) => Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, chart: { chartId: i + 1 } }));
+const song = (n, chart) => ({
+  id: `s${n}`,
+  chart: { songId: n, chartId: 100 + n, title: `Song ${n}`, artist: '', mode: 'Wild', level: 20, ...chart },
+});
+const songs = (n) => Array.from({ length: n }, (_, i) => song(i + 1));
 
 /** Scores songs from a string: "1" and "2" for the slot that wins, "=" for a tie. */
 function score(state, matchKey, pattern, phaseId = 'main') {
@@ -214,7 +218,7 @@ test('tied songs count for nobody, and a level match needs tiebreakers', () => {
   assert.equal(matchOf(state, 'W1-1').tally.needsTiebreaker, true);
   rejects(state, { type: 'confirmResult', ...at('W1-1') }, 'MATCH_NOT_DECIDED');
 
-  const tiebreaker = (id) => ({ type: 'addTiebreaker', ...at('W1-1'), song: { id, chart: { chartId: 9 } } });
+  const tiebreaker = (id) => ({ type: 'addTiebreaker', ...at('W1-1'), song: { ...song(id === 't1' ? 8 : 9), id } });
   const result = (songId, p1, p2) => ({ type: 'setScores', ...at('W1-1'), songId, scores: { p1, p2 } });
   state = ok(state, tiebreaker('t1'));
   rejects(state, tiebreaker('t2'), 'NO_TIEBREAKER_NEEDED');
@@ -240,11 +244,11 @@ test('a song counts only once both scores are in, and scores are validated', () 
 test('a redraw replaces only songs without scores', () => {
   let state = ok(begin(2), { type: 'setSongs', ...at('W1-1'), songs: songs(3) });
   state = score(state, 'W1-1', '1');
-  const redraw = [songs(1)[0], { id: 'x2', chart: { chartId: 20 } }, { id: 'x3', chart: { chartId: 30 } }];
+  const redraw = [songs(1)[0], song(20), song(30)];
   rejects(state, { type: 'setSongs', ...at('W1-1'), songs: redraw.slice(1) }, 'SONG_HAS_SCORES');
   rejects(state, { type: 'setSongs', ...at('W1-1'), songs: songs(4) }, 'TOO_MANY_SONGS');
   state = ok(state, { type: 'setSongs', ...at('W1-1'), songs: redraw });
-  assert.deepEqual(matchOf(state, 'W1-1').songs.map((s) => [s.id, s.scores.p1]), [['s1', 99000], ['x2', undefined], ['x3', undefined]]);
+  assert.deepEqual(matchOf(state, 'W1-1').songs.map((s) => [s.id, s.scores.p1]), [['s1', 99000], ['s20', undefined], ['s30', undefined]]);
 });
 
 test('rules can differ by round, counted from either end', () => {
@@ -542,7 +546,7 @@ test('phase settings can be copied to another tournament', () => {
 // ---------- Draws and replays ----------
 
 test('draws have no repeats, and replaying commands gives the same tournament', () => {
-  const pool = Array.from({ length: 10 }, (_, i) => ({ chartId: i }));
+  const pool = Array.from({ length: 10 }, (_, i) => song(i + 1).chart);
   const drawn = drawCharts(pool, 10, randomFrom(1));
   assert.deepEqual(drawn.map((c) => c.chartId).sort(), pool.map((c) => c.chartId));
   assert.throws(() => drawCharts(pool, 11), RangeError);
@@ -557,4 +561,103 @@ test('draws have no repeats, and replaying commands gives the same tournament', 
   ];
   const replay = () => log.reduce(ok, createTournament());
   assert.deepEqual(replay(), replay());
+});
+
+// ---------- Drawing songs ----------
+
+const drawRules = (rules) => [config({ rules: { bestOf: 3, drawCount: 7, protects: 1, vetoes: 1, pocketPicks: 1, ...rules } })];
+const act = (action, entrantId, n) => ({
+  type: 'songAction', ...at('W1-1'), action, entrantId,
+  song: n === null ? null : action === 'pocketPick' ? song(n) : { id: `s${n}` },
+});
+const draw = (n = 7, first = 1) => ({ type: 'drawSongs', ...at('W1-1'), songs: songs(n + first - 1).slice(first - 1) });
+const songIds = (state) => matchOf(state, 'W1-1').songs.map((s) => s.id);
+
+test('a draw goes through protects, vetoes and pocket picks, then sets the songs', () => {
+  let state = ok(begin(2, drawRules()), draw());
+  assert.deepEqual(matchOf(state, 'W1-1').draft.next, { action: 'protect', left: { p1: 1, p2: 1 } });
+  assert.equal(matchOf(state, 'W1-1').status, 'inProgress');
+  rejects(state, act('veto', 'p1', 1), 'NOT_YOUR_TURN');
+  state = ok(state, act('protect', 'p2', 6));
+  rejects(state, act('protect', 'p2', 5), 'NOT_YOUR_TURN');
+  rejects(state, act('protect', 'p1', 6), 'INVALID_COMMAND');
+  state = ok(state, act('protect', 'p1', null));
+  rejects(state, act('veto', 'p1', 6), 'INVALID_COMMAND');
+  state = ok(state, act('veto', 'p1', 1));
+  state = ok(state, act('veto', 'p2', 2));
+  rejects(state, { ...act('pocketPick', 'p1', 9), song: { ...song(1), id: 'x' } }, 'DUPLICATE_SONG');
+  rejects(state, { ...act('pocketPick', 'p1', 9), song: song(9, { level: 31 }) }, 'CHART_NOT_ALLOWED');
+  rejects(state, { ...act('pocketPick', 'p1', 9), song: song(9, { mode: 'Hard+' }) }, 'CHART_NOT_ALLOWED');
+  state = ok(state, { ...act('pocketPick', 'p1', 9), song: song(9, { mode: 'Wild+' }) });
+  assert.deepEqual(songIds(state), []);
+  state = ok(state, act('pocketPick', 'p2', null));
+  // The pick and the protected song are certain; the rest fill up in the order drawn.
+  assert.deepEqual(songIds(state), ['s9', 's6', 's3']);
+  const { draft } = matchOf(state, 'W1-1');
+  assert.equal(draft.next, null);
+  assert.equal(draft.charts[5].protectedBy, 'p2');
+  assert.equal(draft.charts[0].vetoedBy, 'p1');
+  assert.deepEqual(draft.pocketPicks.map((s) => [s.id, s.entrantId]), [['s9', 'p1']]);
+
+  // Undoing reopens the draft; after a score it is final.
+  const undo = { type: 'undoSongAction', ...at('W1-1') };
+  assert.deepEqual(songIds(ok(state, undo)), []);
+  state = ok(state, { type: 'setScores', ...at('W1-1'), songId: 's9', scores: { p1: 90000 } });
+  rejects(state, undo, 'SONG_HAS_SCORES');
+  rejects(state, draw(), 'SONG_HAS_SCORES');
+});
+
+test('protecting a song stops a veto but does not promise it is played', () => {
+  let state = ok(begin(2, drawRules()), draw());
+  for (const step of [['protect', 'p1', 1], ['protect', 'p2', 2], ['veto', 'p1', 3], ['veto', 'p2', 4], ['pocketPick', 'p1', 8], ['pocketPick', 'p2', 9]]) {
+    state = ok(state, act(...step));
+  }
+  assert.deepEqual(songIds(state), ['s8', 's9', 's1']);
+  assert.equal(matchOf(state, 'W1-1').draft.charts[1].protectedBy, 'p2');
+});
+
+test('song names can be as long as in the catalog', () => {
+  const state = begin(2, [config({ rules: { songPicking: 'free' } })]);
+  const pick = (title, artist) => ({ type: 'setSongs', ...at('W1-1'), songs: [song(1, { title, artist })] });
+  ok(state, pick('t'.repeat(250), 'a'.repeat(250)));
+  rejects(state, pick('t'.repeat(251), 'a'), 'INVALID_COMMAND');
+  rejects(state, pick('', 'a'), 'INVALID_COMMAND');
+});
+
+test('actions follow the configured order, and a redraw starts over and is counted', () => {
+  let state = ok(begin(2, drawRules({ protects: 0, actionOrder: ['pocketPick', 'veto', 'protect'] })), draw());
+  assert.equal(matchOf(state, 'W1-1').draft.next.action, 'pocketPick');
+  state = ok(state, act('pocketPick', 'p1', 8));
+  state = ok(state, draw(7, 11));
+  assert.equal(matchOf(state, 'W1-1').draft.redraws, 1);
+  assert.equal(matchOf(state, 'W1-1').draft.actionCount, 0);
+  rejects(state, draw(6), 'INVALID_COMMAND');
+  rejects(state, { ...draw(), songs: [...songs(6), song(7, { songId: 1 })] }, 'DUPLICATE_SONG');
+  // Songs chosen by hand replace the draw.
+  state = ok(state, { type: 'setSongs', ...at('W1-1'), songs: songs(3) });
+  assert.equal(matchOf(state, 'W1-1').draft, null);
+});
+
+test('a draw without actions sets the songs at once, and free picks cannot be drawn', () => {
+  const plain = begin(2);
+  assert.deepEqual(songIds(ok(plain, draw(3))), ['s1', 's2', 's3']);
+  rejects(begin(2, [config({ rules: { songPicking: 'free' } })]), draw(3), 'INVALID_COMMAND');
+  rejects(createTournament(), { type: 'setPhases', phases: drawRules({ bestOf: 1 }) }, 'INVALID_COMMAND');
+});
+
+test('standings cover every phase, with those who advanced on top', () => {
+  let state = begin(8, [config({ format: 'singleElimination', advanceCount: 2 }), config({ id: 'top' })]);
+  assert.equal(getStandings(state), null);
+  state = playOut(state);
+  assert.equal(getStandings(state), null);
+  state = playOut(ok(state, { type: 'startPhase', phaseId: 'top' }), (m) => m.players.find((p) => p === 'p2') ?? m.players[0], 'top');
+  assert.deepEqual(getStandings(state).map((s) => `${s.place}:${s.entrantId}`),
+    ['1:p2', '2:p1', '3:p3', '3:p4', '5:p5', '5:p6', '5:p7', '5:p8']);
+});
+
+test('an entrant can be marked as a new player until they are linked', () => {
+  let state = ok(begin(2), { type: 'updateEntrant', entrantId: 'p1', isNewPlayer: true });
+  assert.equal(state.entrants.p1.isNewPlayer, true);
+  state = ok(state, { type: 'updateEntrant', entrantId: 'p1', playerId: 5 });
+  assert.equal(state.entrants.p1.isNewPlayer, false);
 });

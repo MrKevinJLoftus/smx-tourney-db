@@ -170,6 +170,166 @@ test('tournament API', { skip }, async (t) => {
     assert.equal((await call(owner, 'GET', `/player/${twins[0]}`)).body.smx_account_id, account + 1);
   });
 
+  // ---------- Approval ----------
+
+  const songIds = [];
+  for (const title of ['One', 'Two', 'Three']) {
+    const { insertId: songId } = await sql('INSERT INTO song (title, artist) VALUES (?, "x")', [`${title}${tag}`]);
+    const { insertId: chartId } = await sql('INSERT INTO song_x_chart (song_id, difficulty, mode) VALUES (?, 20, "Wild+")', [songId]);
+    songIds.push({ songId, chartId, title, artist: 'x', mode: 'Wild+', level: 20 });
+  }
+  const post = (user, id, action, body = {}) => call(user, 'POST', `/tournament/${id}/${action}`, body);
+  const load = async (id) => (await call(admin, 'GET', `/tournament/${id}`)).body;
+  const count = async (query, params) => (await sql(query, params))[0].n;
+  const at = (matchKey) => ({ phaseId: 'm', matchKey });
+
+  /** Commands that play a best of 3 which the first player given wins 2-0, leaving a song unplayed. */
+  const play = (matchKey, winner, loser) => [
+    wrap({ type: 'setSongs', ...at(matchKey), songs: songIds.map((chart, i) => ({ id: `s${i}`, chart })) }),
+    ...[0, 1].map((i) => wrap({ type: 'setScores', ...at(matchKey), songId: `s${i}`, scores: { [winner]: 99000 + i, [loser]: 98000 } })),
+    wrap({ type: 'confirmResult', ...at(matchKey) }),
+  ];
+
+  /** Four players: one linked, two new, and one new who forfeits. */
+  async function finished(by) {
+    const id = await create(by, `Cup ${tag}`);
+    const { insertId: playerId } = await sql('INSERT INTO player (username) VALUES (?)', [`Linked${tag}`]);
+    const isNewPlayer = (entrantId) => wrap({ type: 'updateEntrant', entrantId, isNewPlayer: true });
+    const batch = [
+      wrap({ type: 'setDetails', details: { name: `Cup ${tag}`, date: '2027-03-04', location: 'Here' } }),
+      add('a', { playerId }), ...['b', 'c', 'd'].map((n) => add(n, { name: `${n}${randomUUID().slice(0, 8)}` })),
+      wrap({ type: 'setPhases', phases: [{ id: 'm', name: 'Main', format: 'singleElimination' }] }),
+      wrap({ type: 'startPhase', phaseId: 'm' }),
+      ...play('W1-1', 'a', 'd'),
+      wrap({ type: 'walkover', ...at('W1-2'), loserId: 'c' }),
+      ...play('W2-1', 'b', 'a'),
+      isNewPlayer('b'), isNewPlayer('c'),
+    ];
+    const { body } = await send(by, id, 0, batch);
+    return { id, playerId, revision: body.revision, isNewPlayer };
+  }
+
+  await t.test('results wait for an admin, who can send them back', async () => {
+    const { id, revision, isNewPlayer } = await finished(owner);
+    const refused = await post(owner, id, 'submit', { revision });
+    assert.equal(refused.status, 422);
+    assert.match(refused.body.problems.join(), /^d.* is not linked to a player\.$/);
+
+    const next = (await send(owner, id, revision, [isNewPlayer('d')])).body.revision;
+    assert.equal((await post(owner, id, 'submit', { revision })).status, 409);
+    assert.equal((await post(other, id, 'submit', { revision: next })).status, 404);
+    assert.equal((await post(owner, id, 'approve')).status, 403);
+    assert.equal((await post(admin, id, 'approve', { revision: next })).status, 409);
+    assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
+
+    // Locked for everyone, and no organizer route publishes.
+    const locked = await send(owner, id, next, [wrap({ type: 'setCheckedIn', entrantId: 'a', checkedIn: true })]);
+    assert.deepEqual([locked.status, locked.body.code], [409, 'LOCKED']);
+    for (const action of ['approve', 'send-back', 'reopen']) {
+      assert.equal((await post(owner, id, action, { note: 'x' })).status, 403, action);
+    }
+    assert.equal((await call(owner, 'GET', '/tournament/submitted/count')).status, 403);
+    assert.ok((await call(admin, 'GET', '/tournament/submitted/count')).body.count >= 1);
+
+    assert.equal((await post(owner, id, 'withdraw')).status, 204);
+    assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
+    assert.equal((await post(admin, id, 'send-back', { revision: next, note: ' ' })).status, 400);
+    // An admin acts on what they reviewed, not on a version submitted since.
+    for (const action of ['approve', 'send-back']) {
+      const stale = await post(admin, id, action, { revision: next - 1, note: 'x' });
+      assert.deepEqual([stale.status, stale.body.code], [409, 'STALE_REVISION'], action);
+    }
+    assert.equal((await load(id)).status, 'submitted');
+    assert.equal((await post(admin, id, 'send-back', { revision: next, note: 'Check b' })).status, 204);
+    const back = await load(id);
+    assert.deepEqual([back.status, back.reviewNote, back.eventId], ['running', 'Check b', null]);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM event WHERE external_source = "tournament-runner" AND external_id = ?', [String(id)]), 0);
+  });
+
+  await t.test('approval publishes once, even when two admins approve together', async () => {
+    const { id, playerId, revision, isNewPlayer } = await finished(admin);
+    const next = (await send(admin, id, revision, [isNewPlayer('d'), wrap({ type: 'updateEntrant', entrantId: 'd', smxAccountId: 7e6 + id })])).body.revision;
+    await post(admin, id, 'submit', { revision: next });
+    // The organizer here is an admin, so they approve their own.
+    const approvals = await Promise.all([1, 2].map(() => post(admin, id, 'approve', { revision: next })));
+    assert.deepEqual(approvals.map((a) => a.status), [200, 200]);
+    const { eventId } = approvals[0].body;
+    assert.deepEqual(approvals.map((a) => a.body.ratingsRebuilt), [true, true]);
+    assert.equal(approvals[1].body.eventId, eventId);
+
+    const [event] = await sql('SELECT *, DATE_FORMAT(date, "%Y-%m-%d") AS day FROM event WHERE id = ?', [eventId]);
+    assert.deepEqual([event.name, event.day, event.location, event.created_by], [`Cup ${tag}`, '2027-03-04', 'Here', admin.id]);
+    const { state } = await load(id);
+    const idOf = (e) => state.entrants[e].playerId;
+    assert.equal(idOf('a'), playerId);
+    const placed = await sql('SELECT player_id, seed, placement FROM event_x_player WHERE event_id = ? ORDER BY id', [eventId]);
+    assert.deepEqual(placed.map((p) => [p.player_id, p.seed, p.placement]),
+      [[idOf('b'), '2', '1'], [idOf('a'), '1', '2'], [idOf('c'), '3', '3'], [idOf('d'), '4', '3']]);
+    assert.equal((await sql('SELECT smx_account_id FROM player WHERE id = ?', [idOf('d')]))[0].smx_account_id, 7e6 + id);
+
+    // The walkover is not a match, and the unplayed third song has no scores.
+    const matches = await sql('SELECT id, round, winner_id FROM `match` WHERE event_id = ? ORDER BY id', [eventId]);
+    assert.deepEqual(matches.map((m) => [m.round, m.winner_id]), [['Semifinals', idOf('a')], ['Final', idOf('b')]]);
+    const scores = await sql('SELECT player_id, song_id, chart_id, song_order, score, win FROM match_x_player_x_song WHERE match_id = ? ORDER BY id', [matches[1].id]);
+    assert.deepEqual(scores.map((s) => [s.player_id, s.song_id, s.chart_id, s.song_order, s.score, s.win]), [
+      [idOf('a'), songIds[0].songId, songIds[0].chartId, 1, 98000, 0], [idOf('b'), songIds[0].songId, songIds[0].chartId, 1, 99000, 1],
+      [idOf('a'), songIds[1].songId, songIds[1].chartId, 2, 98000, 0], [idOf('b'), songIds[1].songId, songIds[1].chartId, 2, 99001, 1],
+    ]);
+    const rated = (e) => count('SELECT COUNT(*) AS n FROM player_rating WHERE player_id = ? AND matches_counted > 0', [idOf(e)]);
+    assert.deepEqual([await rated('a'), await rated('b'), await rated('c')], [1, 1, 0]);
+
+    // Approving again repairs ratings that were never rebuilt.
+    await sql('DELETE FROM player_rating');
+    assert.equal((await post(admin, id, 'approve', { revision: next })).body.eventId, eventId);
+    assert.deepEqual([await rated('a'), await rated('b')], [1, 1]);
+
+    // Reopening removes the event; publishing again reuses the players it created.
+    assert.equal((await call(admin, 'DELETE', `/tournament/${id}`)).status, 409);
+    assert.equal((await post(admin, id, 'reopen')).status, 200);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM `match` WHERE event_id = ?', [eventId]), 0);
+    assert.deepEqual([await rated('a'), await rated('b')], [0, 0]);
+    const players = await count('SELECT COUNT(*) AS n FROM player');
+    const reopened = await load(id);
+    assert.equal(reopened.status, 'running');
+    assert.equal((await post(admin, id, 'submit', { revision: reopened.revision })).status, 204);
+    assert.equal((await post(admin, id, 'approve', { revision: reopened.revision })).status, 200);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM player'), players);
+  });
+
+  await t.test('a problem that appears while waiting stops the approval and writes nothing', async () => {
+    const { id, playerId, revision, isNewPlayer } = await finished(owner);
+    const next = (await send(owner, id, revision, [isNewPlayer('d')])).body.revision;
+    await post(owner, id, 'submit', { revision: next });
+    await sql('DELETE FROM player WHERE id = ?', [playerId]);
+    const players = await count('SELECT COUNT(*) AS n FROM player');
+    const refused = await post(admin, id, 'approve', { revision: next });
+    assert.equal(refused.status, 422);
+    assert.match(refused.body.problems[0], /no longer exists/);
+    assert.equal(await count('SELECT COUNT(*) AS n FROM player'), players);
+    assert.equal((await load(id)).status, 'submitted');
+  });
+
+  await t.test('results without a date, or with a new player whose name is taken, cannot be submitted', async () => {
+    const { id, revision, isNewPlayer } = await finished(owner);
+    const change = async (base, ...commands) => (await send(owner, id, base, commands)).body.revision;
+    const details = { name: `Cup ${tag}`, date: '2027-03-04' };
+    let next = await change(revision, isNewPlayer('d'),
+      wrap({ type: 'setDetails', details: { ...details, date: null } }), wrap({ type: 'updateEntrant', entrantId: 'd', name: `linked${tag}` }));
+    const refused = await post(owner, id, 'submit', { revision: next });
+    assert.equal(refused.status, 422);
+    assert.deepEqual(refused.body.problems, [
+      'Set the tournament date in Setup.',
+      `The site already has a player named Linked${tag}. Link them, or change the entrant's name if this is someone else.`,
+    ]);
+    next = await change(next, wrap({ type: 'setDetails', details }), wrap({ type: 'updateEntrant', entrantId: 'd', name: `Other${tag}` }));
+    assert.equal((await post(owner, id, 'submit', { revision: next })).status, 204);
+  });
+
+  await t.test('the chart list is public and complete', async () => {
+    const charts = (await call(null, 'GET', '/song/charts')).body;
+    assert.deepEqual(charts.find((c) => c.chartId === songIds[0].chartId), { ...songIds[0], title: `One${tag}` });
+  });
+
   await t.test('start.gg problems are explained', async () => {
     delete process.env.START_GG_API_KEY;
     assert.equal((await call(owner, 'POST', '/tournament/startgg-entrants', { url: 'x' })).status, 503);

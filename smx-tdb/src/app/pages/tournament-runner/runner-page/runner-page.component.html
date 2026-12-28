@@ -33,12 +33,19 @@
       }
     </nav>
 
+    @if (session.isLocked() && stage() !== 'results') {
+      <p>The results were {{ session.info()?.status }}, so nothing here can be changed.</p>
+    }
+    <!-- The bracket stays usable when locked, because opening a match only shows it. -->
+    <div [attr.inert]="session.isLocked() && stage() !== 'bracket' && stage() !== 'results' ? '' : null">
     @switch (stage()) {
       @case ('setup') { <app-setup-stage /> }
       @case ('entrants') { <app-entrants-stage /> }
       @case ('seeding') { <app-seeding-stage /> }
       @case ('bracket') { <app-bracket-stage /> }
+      @case ('results') { <app-results-stage /> }
     }
+    </div>
   } @else {
     <mat-spinner diameter="40"></mat-spinner>
   }

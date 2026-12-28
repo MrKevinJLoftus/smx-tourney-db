@@ -1,7 +1,8 @@
-import { Format } from 'tourney-engine';
-
-/** Rounds that can have their own rules, before the size of the bracket is known. */
-export function roundChoices(format: Format, thirdPlaceMatch: boolean): { key: string; label: string }[] {
+/**
+ * Rounds that can have their own rules, before the size of the bracket is known.
+ * @returns {Array<{ key: string, label: string }>}
+ */
+function roundChoices(format, thirdPlaceMatch) {
   const start = [1, 2, 3, 4];
   if (format === 'singleElimination') {
     return [
@@ -25,13 +26,14 @@ export function roundChoices(format: Format, thirdPlaceMatch: boolean): { key: s
 }
 
 /** Name of a round in a bracket whose size is known. */
-export function roundLabel(format: Format, bracket: string, round: number, lastRound: number): string {
+function roundLabel(format, bracket, round, lastRound) {
   if (bracket === 'final') return round === 1 ? 'Grand final' : 'Grand final reset';
   if (bracket === 'third') return 'Third-place match';
-  const fromEnd = lastRound - round + 1;
   const letter = bracket === 'winners' ? 'W' : 'L';
-  const named = roundChoices(format, false).find((c) => c.key === `${letter}-${fromEnd}`);
+  const named = roundChoices(format, false).find((c) => c.key === `${letter}-${lastRound - round + 1}`);
   if (named) return named.label;
   if (format === 'singleElimination') return `Round ${round}`;
   return `${bracket === 'winners' ? 'Winners' : 'Losers'} round ${round}`;
 }
+
+module.exports = { roundChoices, roundLabel };

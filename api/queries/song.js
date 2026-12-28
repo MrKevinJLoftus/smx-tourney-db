@@ -9,6 +9,9 @@ module.exports = {
   GET_SONG_CATALOG: `SELECT s.id AS song_id, s.title, s.artist, c.id AS chart_id, c.mode, c.difficulty
     FROM song s
     LEFT JOIN song_x_chart c ON c.song_id = s.id`,
+  /** Songs that still exist, and the song of each chart. Pass a list of ids. */
+  GET_SONG_IDS: `SELECT id FROM song WHERE id IN (?)`,
+  GET_CHART_SONGS: `SELECT id, song_id FROM song_x_chart WHERE id IN (?)`,
   /** Pass row count; params = flat array of (song_id, difficulty, mode) per row. */
   CREATE_CHARTS_BATCH: (rowCount) => {
     if (rowCount < 1) return null;

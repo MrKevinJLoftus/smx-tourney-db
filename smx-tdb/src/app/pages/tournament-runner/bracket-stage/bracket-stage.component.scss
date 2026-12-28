@@ -5,5 +5,11 @@
   display: grid; grid-template-columns: 48px 1fr; gap: 2px 8px; margin-bottom: 8px; padding: 8px;
   border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
 }
+a.match { text-decoration: none; }
+a.match:hover, a.match:focus-visible { border-color: rgba(255, 255, 255, 0.6); }
+a.match.open { border-color: var(--mat-sys-primary, #ffabf3); }
+.slot { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.slot.won { font-weight: 700; }
+.status { grid-column: 2; font-size: 12px; opacity: 0.8; }
 .key { grid-row: span 2; align-self: center; font-size: 12px; opacity: 0.72; }
 a { color: inherit; }

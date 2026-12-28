@@ -15,6 +15,12 @@ router.put('/players/:playerId(\\d+)/smx-account', checkOrganizer, asyncWrapper(
 router.get('/:id(\\d+)', checkOrganizer, asyncWrapper(tournamentController.getTournament));
 router.delete('/:id(\\d+)', checkOrganizer, asyncWrapper(tournamentController.deleteTournament));
 router.post('/:id(\\d+)/commands', checkOrganizer, asyncWrapper(tournamentController.applyCommands));
+router.get('/submitted/count', checkOrganizer, asyncWrapper(tournamentController.countSubmitted));
+router.post('/:id(\\d+)/submit', checkOrganizer, asyncWrapper(tournamentController.submitTournament));
+router.post('/:id(\\d+)/withdraw', checkOrganizer, asyncWrapper(tournamentController.withdrawTournament));
+router.post('/:id(\\d+)/send-back', checkOrganizer, asyncWrapper(tournamentController.sendBackTournament));
+router.post('/:id(\\d+)/approve', checkOrganizer, asyncWrapper(tournamentController.approveTournament));
+router.post('/:id(\\d+)/reopen', checkOrganizer, asyncWrapper(tournamentController.reopenTournament));
 
 router.use((error, req, res, next) => {
   if (error instanceof HttpError) {

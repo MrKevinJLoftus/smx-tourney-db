@@ -124,7 +124,7 @@ Ties that these rules leave unresolved are flagged for a tiebreaker song. The so
 One screen, usable on a phone or tablet:
 
 1. **Players:** who is playing, seeds, cabinet, and pad side.
-2. **Songs:** draw charts, then step through protects, vetoes and pocket picks in the configured order, or choose charts freely within the round's limits. Redrawing is allowed and recorded.
+2. **Songs:** draw charts, then step through protects, vetoes and pocket picks in the configured order, or choose charts freely within the round's limits. Redrawing is allowed and recorded. Protecting a song only stops it from being vetoed: pocket picks are played first, then protected songs, then the rest in draw order, up to the length of the match.
 3. **Scores:** one row per song, one cell per player. Suggested scores appear in place and need a tap to confirm.
 4. **Result:** running tally; the match ends as soon as it is decided. Confirming the result advances the bracket.
 
@@ -229,7 +229,7 @@ Under `/api/tournament`:
 - `GET /:id/score-suggestions`
 - `POST /:id/seed-ranks`: fetch leaderboard ranks
 - `POST /:id/submit`, `POST /:id/withdraw`
-- `POST /:id/approve`, `POST /:id/return`, `POST /:id/reopen`: admin only
+- `POST /:id/approve`, `POST /:id/send-back`, `POST /:id/reopen`: admin only
 - `POST /join`: exchange a helper-link token and name for a helper session; rate limited
 - `POST /:id/helper-link`: create or replace; list and remove helpers
 - `GET /live/:slug` and `GET /live/:slug/stream`: public, filtered state

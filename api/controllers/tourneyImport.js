@@ -1,5 +1,4 @@
 const dbconn = require('../database/connector');
-const matchQueries = require('../queries/match');
 const eventPlayerQueries = require('../queries/eventPlayer');
 const queries = require('../queries/tourneyImport');
 const blamethepads = require('../services/blamethepadsClient');
@@ -16,7 +15,7 @@ const {
   resolvePlayer,
   prePopulatePlayerCache,
 } = require('../services/playerResolver');
-const { determineSongWinner, calculateWLDFromSongs } = require('../services/matchScoring');
+const { writeImportedMatch } = require('../services/matchWriter');
 const { rebuildRatingsAfterMatchImport } = require('../services/ratingService');
 
 const SOURCES = ['blamethepads', 'ddrtools'];
@@ -214,65 +213,20 @@ async function importEvent(event, createdBy, playerCache, connection) {
   }
 
   for (const match of importable) {
-    const matchPlayerIds = [...new Set(match.players.map((n) => playerIdByName.get(n)))];
-    const winnerId = match.winnerName ? playerIdByName.get(match.winnerName) : null;
-
-    const insert = await dbconn.executeMysqlQuery(
-      matchQueries.CREATE_MATCH,
-      [localEventId, winnerId || null, match.round, createdBy],
-      connection
-    );
-    const matchId = insert.insertId;
-
-    const songs = match.charts.map((chart) => ({
-      player_scores: match.players.map((name) => ({
-        player_id: playerIdByName.get(name),
-        score: chart.scores[name],
+    await writeImportedMatch({
+      eventId: localEventId,
+      round: match.round,
+      winnerId: match.winnerName ? playerIdByName.get(match.winnerName) : null,
+      playerIds: match.players.map((name) => playerIdByName.get(name)),
+      charts: match.charts.map((chart) => ({
+        songId: chart.songId,
+        chartId: chart.chartId,
+        scores: match.players.map((name) => chart.scores[name]),
       })),
-    }));
-
-    const songParams = [];
-    let songRows = 0;
-    match.charts.forEach((chart, index) => {
-      const songWinners = determineSongWinner(songs[index].player_scores);
-      for (const ps of songs[index].player_scores) {
-        songParams.push(
-          matchId,
-          ps.player_id,
-          chart.songId,
-          index + 1,
-          chart.chartId,
-          ps.score ?? null,
-          songWinners.has(ps.player_id) ? 1 : 0,
-          createdBy
-        );
-        songRows++;
-      }
-    });
-    if (songRows) {
-      await dbconn.executeMysqlQuery(
-        matchQueries.CREATE_MATCH_PLAYER_SONGS_BATCH(songRows),
-        songParams,
-        connection
-      );
-    }
-
-    const wld = calculateWLDFromSongs(songs, new Set(matchPlayerIds));
-    const statParams = matchPlayerIds.flatMap((playerId) => {
-      const s = wld.get(playerId) || { wins: 0, losses: 0, draws: 0 };
-      return [matchId, playerId, s.wins, s.losses, s.draws, createdBy];
-    });
-    await dbconn.executeMysqlQuery(
-      matchQueries.CREATE_MATCH_PLAYER_STATS_BATCH(matchPlayerIds.length),
-      statParams,
-      connection
-    );
-
-    await dbconn.executeMysqlQuery(
-      queries.CREATE_MATCH_EXTERNAL_SOURCE,
-      [matchId, match.source, match.sourceKey],
-      connection
-    );
+      source: match.source,
+      sourceKey: match.sourceKey,
+      createdBy,
+    }, connection);
     summary.matchesImported++;
   }
 

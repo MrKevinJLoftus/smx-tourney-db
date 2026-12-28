@@ -1,10 +1,13 @@
 const { fail, EngineError } = require('./errors');
 const { buildBracket } = require('./bracket');
-const { parseRules } = require('./rules');
+const { nextAction, songsOf, draftedSongs } = require('./draft');
+const { DIFFICULTIES, isAllowedChart, parseRules } = require('./rules');
 const { BYE, getOwn, resolveMatches, isComplete, placements } = require('./resolve');
 
 const STATE_VERSION = 1;
 const MAX_SCORE = 100000;
+/** Song titles and artists, as long as the site's catalog allows. */
+const MAX_SONG_TEXT = 250;
 const MAX_ENTRANTS = 512;
 const FORMATS = ['singleElimination', 'doubleElimination'];
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -128,15 +131,58 @@ function requireOpenMatch(state, command) {
 /** The stored inputs of a match, remembering who they were entered for. */
 function recordFor(phase, match) {
   if (!getOwn(phase.records, match.key)) {
-    phase.records[match.key] = { players: match.players, songs: [], result: null };
+    phase.records[match.key] = { players: match.players, draft: null, songs: [], result: null };
   }
   return phase.records[match.key];
 }
 
-function parseSong(raw) {
-  if (!raw || typeof raw !== 'object') fail('INVALID_COMMAND', 'Each song needs an id and a chart.');
-  if (!raw.chart || typeof raw.chart !== 'object') fail('INVALID_COMMAND', 'Each song needs a chart.');
-  return { id: requireId(raw.id, 'Song id'), chart: raw.chart };
+function requireNumber(value, label) {
+  return optionalNumber(value, label) ?? fail('INVALID_COMMAND', `${label} is required.`);
+}
+
+/** Checks a song and its chart, which must fit the rules of the round. */
+function parseSong(raw, rules) {
+  if (!raw?.chart || typeof raw.chart !== 'object') fail('INVALID_COMMAND', 'Each song needs an id and a chart.');
+  const { songId, chartId, title, artist, mode, level } = raw.chart;
+  const chart = {
+    songId: requireNumber(songId, 'songId'),
+    chartId: requireNumber(chartId, 'chartId'),
+    title: optionalText(title, 'Song title', MAX_SONG_TEXT) || fail('INVALID_COMMAND', 'Song title is required.'),
+    artist: optionalText(artist, 'Artist', MAX_SONG_TEXT),
+    mode,
+    level: requireNumber(level, 'Level'),
+  };
+  if (typeof mode !== 'string' || !DIFFICULTIES.includes(mode.replace(/\+$/, ''))) {
+    fail('INVALID_COMMAND', `Unknown difficulty "${mode}".`);
+  }
+  if (!isAllowedChart(rules, chart)) {
+    fail('CHART_NOT_ALLOWED', `${chart.title} (${mode} ${level}) is outside the difficulty and levels of this round.`);
+  }
+  return { id: requireId(raw.id, 'Song id'), chart };
+}
+
+/** The same song twice in a match would be confusing, even on another difficulty. */
+function requireDistinctSongs(songs) {
+  requireNoDuplicates(songs.map((s) => s.id), 'Song ids');
+  if (new Set(songs.map((s) => s.chart.songId)).size !== songs.length) {
+    fail('DUPLICATE_SONG', 'A song can only be in a match once.');
+  }
+}
+
+/** A match whose songs can still be drawn again from scratch. */
+function requireUnscoredMatch(state, command) {
+  const found = requireOpenMatch(state, command);
+  const scored = found.match.songs.find((s) => Object.keys(s.scores).length);
+  if (scored) fail('SONG_HAS_SCORES', 'Songs cannot change by draw once there are scores.', { songId: scored.id });
+  return found;
+}
+
+/** Once every protect, veto and pocket pick is made, the songs are known. */
+function finishDraft(record, match) {
+  const isDone = !nextAction(record.draft, match.players, match.rules);
+  record.songs = isDone
+    ? draftedSongs(record.draft, match.rules).map((song) => ({ ...song, tiebreaker: false, scores: {} }))
+    : [];
 }
 
 // ---------- Phases ----------
@@ -263,6 +309,8 @@ const COMMANDS = {
     const entrant = requireEntrant(state, command.entrantId);
     if (command.name !== undefined) entrant.name = requireName(command.name, 'Name');
     setLinks(state, entrant, command);
+    entrant.isNewPlayer = !entrant.playerId
+      && optionalBoolean(command.isNewPlayer, entrant.isNewPlayer, 'isNewPlayer');
   },
 
   setCheckedIn(state, { entrantId, checkedIn }) {
@@ -363,10 +411,63 @@ const COMMANDS = {
     fail('NO_OPEN_BYE', 'Every bye has been used, so nobody can be added to this bracket.');
   },
 
-  /** Sets the songs to play, replacing any not yet scored. Used for draws and redraws. */
+  /** Starts a draw, or replaces it. The charts were picked at random by the caller. */
+  drawSongs(state, command) {
+    const { phase, match } = requireUnscoredMatch(state, command);
+    const { rules } = match;
+    if (rules.songPicking !== 'draw') fail('INVALID_COMMAND', 'Players pick the songs in this round.');
+    const charts = requireArray(command.songs, 'songs').map((song) => parseSong(song, rules));
+    if (charts.length !== rules.drawCount) fail('INVALID_COMMAND', `This round draws ${rules.drawCount} charts.`);
+    requireDistinctSongs(charts);
+
+    const record = recordFor(phase, match);
+    record.draft = { charts, actions: [], redraws: record.draft ? record.draft.redraws + 1 : 0 };
+    finishDraft(record, match);
+  },
+
+  /**
+   * One protect, veto or pocket pick. `song` is a drawn song's `{ id }`, a pocket pick's
+   * `{ id, chart }`, or null when the player passes.
+   */
+  songAction(state, command) {
+    const { phase, match } = requireUnscoredMatch(state, command);
+    const { action, entrantId } = command;
+    const record = getOwn(phase.records, match.key);
+    if (!record?.draft) fail('INVALID_COMMAND', 'Draw the songs first.');
+    const { draft } = record;
+    const next = nextAction(draft, match.players, match.rules);
+    if (next?.action !== action) fail('NOT_YOUR_TURN', 'That is not the next step.');
+    if (!(getOwn(next.left, entrantId) > 0)) fail('NOT_YOUR_TURN', 'That player has none left.');
+
+    let song = command.song;
+    if (song === undefined) fail('INVALID_COMMAND', 'song is required.');
+    if (song !== null && action === 'pocketPick') {
+      song = parseSong(song, match.rules);
+      requireDistinctSongs([...draft.charts, ...draft.actions.filter((a) => a.action === action && a.song).map((a) => a.song), song]);
+    } else if (song !== null) {
+      const { id } = song;
+      if (!draft.charts.some((s) => s.id === id)) fail('NOT_FOUND', `No drawn song "${id}".`);
+      if (songsOf(draft, 'protect').includes(id)) fail('INVALID_COMMAND', 'That song is protected.');
+      if (songsOf(draft, 'veto').includes(id)) fail('INVALID_COMMAND', 'That song is vetoed.');
+      song = { id };
+    }
+    draft.actions.push({ action, entrantId, song });
+    finishDraft(record, match);
+  },
+
+  /** Takes back the last protect, veto or pocket pick. */
+  undoSongAction(state, command) {
+    const { phase, match } = requireUnscoredMatch(state, command);
+    const record = getOwn(phase.records, match.key);
+    if (!record?.draft?.actions.length) fail('INVALID_COMMAND', 'There is nothing to undo.');
+    record.draft.actions.pop();
+    finishDraft(record, match);
+  },
+
+  /** Sets the songs by hand, replacing any draw and any song not yet scored. */
   setSongs(state, command) {
     const { phase, match } = requireOpenMatch(state, command);
-    const songs = requireArray(command.songs, 'songs').map(parseSong);
+    const songs = requireArray(command.songs, 'songs').map((song) => parseSong(song, match.rules));
     if (songs.length > match.rules.bestOf) fail('TOO_MANY_SONGS', `This match has at most ${match.rules.bestOf} songs.`);
 
     const record = recordFor(phase, match);
@@ -377,7 +478,8 @@ const COMMANDS = {
         fail('SONG_HAS_SCORES', 'A song with scores cannot be removed.', { songId: old.id });
       }
     }
-    requireNoDuplicates(songs.map((s) => s.id), 'Song ids');
+    requireDistinctSongs(songs);
+    record.draft = null;
     record.songs = songs.map((song) => {
       const old = record.songs.find((s) => s.id === song.id);
       return old && Object.keys(old.scores).length ? old : { ...song, tiebreaker: false, scores: {} };
@@ -387,9 +489,9 @@ const COMMANDS = {
   addTiebreaker(state, command) {
     const { phase, match } = requireOpenMatch(state, command);
     if (!match.tally.needsTiebreaker) fail('NO_TIEBREAKER_NEEDED', 'This match is not tied after its last song.');
-    const song = parseSong(command.song);
+    const song = parseSong(command.song, match.rules);
     const record = recordFor(phase, match);
-    requireNoDuplicates([...record.songs.map((s) => s.id), song.id], 'Song ids');
+    requireDistinctSongs([...record.songs, song]);
     record.songs.push({ ...song, tiebreaker: true, scores: {} });
   },
 
@@ -430,6 +532,7 @@ const COMMANDS = {
     }
     const winnerId = match.players.find((id) => id !== command.loserId);
     const record = recordFor(phase, match);
+    record.draft = null;
     record.songs = [];
     record.result = { kind: 'walkover', winnerId };
   },
@@ -497,6 +600,8 @@ function insertEntrant(state, command) {
     playerId: null,
     smxAccountId: null,
     startGgId: null,
+    /** Publishing creates a player for them. */
+    isNewPlayer: false,
     checkedIn: false,
     disqualified: false,
   };
@@ -529,6 +634,7 @@ function settleForfeits(state, phase) {
     const remaining = match.players.filter((id) => !isDisqualified(state, id));
     phase.records[match.key] = {
       players: match.players,
+      draft: null,
       songs: [],
       // With both out, someone has to fill the next slot; they forfeit there in turn.
       result: remaining.length
@@ -629,6 +735,28 @@ function getPhase(state, phaseId) {
   };
 }
 
+/**
+ * Everyone who played, best first, across all phases: those who reached a later phase rank above
+ * those who did not. Null until every phase is complete.
+ * @returns {Array<{ entrantId: string, place: number }>|null}
+ */
+function getStandings(state) {
+  const phases = state.phases.map((p) => getPhase(state, p.id));
+  if (!phases.length || phases.some((p) => !p.placements)) return null;
+  let standings = [];
+  for (const { placements: placed } of phases.reverse()) {
+    const advanced = new Set(standings.map((s) => s.entrantId));
+    const others = placed.filter((p) => !advanced.has(p.entrantId));
+    const better = (place) => others.filter((p) => p.place < place).length;
+    standings = [
+      ...standings,
+      // In the last phase nobody has advanced, so its own places stand, including an empty first.
+      ...others.map((p) => ({ ...p, place: advanced.size ? advanced.size + better(p.place) + 1 : p.place })),
+    ];
+  }
+  return standings;
+}
+
 /** The settings of each phase without its bracket or results, ready for a `setPhases` command. */
 function getPhaseConfigs(state) {
   return state.phases.map(({ seeds, bracket, records, advanceCount, ...config }) => ({
@@ -637,4 +765,4 @@ function getPhaseConfigs(state) {
   }));
 }
 
-module.exports = { createTournament, applyCommand, getPhase, getPhaseConfigs };
+module.exports = { createTournament, applyCommand, getPhase, getStandings, getPhaseConfigs };
